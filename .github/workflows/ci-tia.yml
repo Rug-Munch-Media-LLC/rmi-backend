@@ -2,8 +2,11 @@ name: CI — TIA Pilot + Quarantine Report
 
 # Nightly + manual trigger for TIA pilot
 on:
-  schedule:
-    - cron: '0 2 * * *'  # Daily at 02:00 UTC
+  # 2026-11-04: the nightly schedule is DISABLED here. This job installs
+  # rugmunch-scanner from a private Forgejo git URL, which a GitHub-hosted
+  # runner cannot authenticate to (fatal: could not read Username for
+  # 'https://git.rugmunch.io'), so every 02:00 UTC run failed in ~10s and
+  # emailed. Run it on the Forgejo runner, which has network and credentials.
   workflow_dispatch:
     inputs:
       mode:
