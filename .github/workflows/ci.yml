@@ -2,7 +2,12 @@
 name: CI — Quality Gates
 on:
   workflow_dispatch:
-  push: {}
+  # 2026-11-04: `push: {}` matched EVERY branch, so each dependabot version-bump
+  # push created a run with zero executable jobs (GitHub reports "No jobs were
+  # run" and emails). Branch pushes are now main-only; pull_request still covers
+  # every PR branch, so nothing loses coverage.
+  push:
+    branches: [main]
   pull_request: {}
 jobs:
   # ── SLSA Provenance (GitHub Actions mirror only) ────────────────
