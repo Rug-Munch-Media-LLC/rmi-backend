@@ -27,8 +27,32 @@ from typing import Any
 REPO = Path(__file__).resolve().parent.parent
 BASELINE = Path(__file__).resolve().parent / "structure-baseline.json"
 
-MAX_FILE_LINES = 500
-MAX_FUNC_LINES = 150
+
+def _canon_thresholds() -> tuple[int, int]:
+    """Limits from the ONE canonical manifest. NO GATE HARDCODES A NUMBER.
+
+    This file used to carry its own literal, which is how five repos ended up with
+    three different limits. See fleet/MODULE-BOUNDARIES.md R0/R2/R4 and
+    fleet/CI-GATE-AUDIT.md. A missing manifest is fatal rather than defaulted:
+    falling back to a number recreates the drift this reads canon to prevent.
+    """
+    import json
+    from pathlib import Path as _P
+
+    for base in (_P(__file__).resolve(), Path.cwd().resolve()):
+        for parent in [base, *base.parents]:
+            candidate = parent / "standards" / "quality-thresholds.json"
+            if candidate.is_file():
+                limits = json.loads(candidate.read_text(encoding="utf-8"))["thresholds"]
+                return int(limits["max_file_lines_hard"]), int(
+                    limits["max_func_lines_hard"]
+                )
+    raise SystemExit(
+        "FATAL: cannot find standards/quality-thresholds.json; refusing to guess a limit"
+    )
+
+
+MAX_FILE_LINES, MAX_FUNC_LINES = _canon_thresholds()
 
 EXCLUDE_DIRS = {
     ".git",
@@ -60,7 +84,9 @@ EXCLUDE_DIRS = {
 }
 EXCLUDE_FILES = {"structure-baseline.json"}
 
-MONKEY_RE = re.compile(r"monkeypatch\.setattr|mocker\.patch|unittest\.mock\.patch|\bmock\.patch\(")
+MONKEY_RE = re.compile(
+    r"monkeypatch\.setattr|mocker\.patch|unittest\.mock\.patch|\bmock\.patch\("
+)
 DEF_RE = re.compile(r"^(\s*)(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)")
 
 
@@ -126,7 +152,9 @@ def main() -> int:
                     "comment": "Grandfathered offenders. Files may SHRINK freely; GROWTH or NEW offenders fail the gate. monkeypatch counts only go down.",
                     "max_file_lines": MAX_FILE_LINES,
                     "max_func_lines": MAX_FUNC_LINES,
-                    "files": {k: v for k, v in sorted(files.items()) if v > MAX_FILE_LINES},
+                    "files": {
+                        k: v for k, v in sorted(files.items()) if v > MAX_FILE_LINES
+                    },
                     "monkeypatch": dict(sorted(monkey.items())),
                 },
                 indent=2,
@@ -136,7 +164,11 @@ def main() -> int:
         print(f"baseline updated: {BASELINE}")
         return 0
 
-    base: dict[str, Any] = json.loads(BASELINE.read_text()) if BASELINE.exists() else {"files": {}, "monkeypatch": {}}
+    base: dict[str, Any] = (
+        json.loads(BASELINE.read_text())
+        if BASELINE.exists()
+        else {"files": {}, "monkeypatch": {}}
+    )
     base_files: dict[str, int] = base.get("files", {})
     base_monkey: dict[str, int] = base.get("monkeypatch", {})
 
@@ -147,7 +179,9 @@ def main() -> int:
             if f not in base_files:
                 failures.append(f"NEW god file: {f} ({n} lines > {MAX_FILE_LINES})")
             elif n > base_files[f]:
-                failures.append(f"god file GREW: {f} ({base_files[f]} -> {n} lines; shrink it, never grow it)")
+                failures.append(
+                    f"god file GREW: {f} ({base_files[f]} -> {n} lines; shrink it, never grow it)"
+                )
 
     for f, n in sorted(monkey.items()):
         if f not in base_monkey:
@@ -159,15 +193,21 @@ def main() -> int:
 
     if not args.quiet:
         gods = {f: n for f, n in files.items() if n > MAX_FILE_LINES}
-        print(f"structure gate: {len(files)} files scanned | god files (grandfathered): {len(gods)}")
+        print(
+            f"structure gate: {len(files)} files scanned | god files (grandfathered): {len(gods)}"
+        )
         for f, n in sorted(gods.items(), key=lambda kv: -kv[1]):
             budget: int | None = base_files.get(f)
             print(f"  {f}: {n} lines" + (f" (budget {budget})" if budget else ""))
         if long_funcs:
-            print(f"  WARN: {len(long_funcs)} function(s) > {MAX_FUNC_LINES} lines (non-blocking):")
+            print(
+                f"  WARN: {len(long_funcs)} function(s) > {MAX_FUNC_LINES} lines (non-blocking):"
+            )
             for lf in long_funcs[:6]:
                 print(f"    {lf}")
-        print(f"  monkeypatch total: {sum(monkey.values())} across {len(monkey)} files (ratchet: only down)")
+        print(
+            f"  monkeypatch total: {sum(monkey.values())} across {len(monkey)} files (ratchet: only down)"
+        )
 
     if failures:
         print("\nFAIL:")
