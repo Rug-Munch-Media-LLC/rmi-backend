@@ -163,18 +163,33 @@ jobs:
         if [ "$COUNT" -gt 319 ]; then echo "❌ New type errors"; exit 1; fi
         echo "✅ No new type errors"
 
-    - name: Run unit tests with coverage
-        # Coverage floor: 60% (matches pyproject.toml [tool.coverage.report] fail_under)
-        # Tests MUST pass — blocks the pipeline on failure or insufficient coverage
+    - name: Run unit tests (xdist, no coverage)
+      # MEASURED ON THIS REPO 2026-11-12, not assumed: 2,880 tests, 40-file subset
+      # serial 76s -> `-n 4 --dist loadfile` 56s. xdist WINS here.
+      #
+      # The rule is "xdist only where a single suite run exceeds ~90s", and this repo is
+      # on the right side of it — unlike standards (232 tests, ~80ms each, where xdist
+      # was 3x SLOWER). Neither a fleet default nor a fleet ban.
+      #
+      # What is never correct is `-n` WITH a named `--cov` target in the same call: that
+      # fans out one coverage tracer per worker. Coverage runs in its own serial step
+      # below, which is the shape that lets both be fast.
       if: needs.changes.outputs.docs_only != 'true'
       run: |
         source .venv/bin/activate
-        # NO `-n` WITH --cov (2026-11-12). xdist with coverage gives every worker its
-        # own collection of the whole suite AND its own coverage process to merge; on a
-        # 16-core box that multiplies the fixed cost instead of dividing the work.
-        # `--dist=loadfile` was the right instinct — it keeps a module's tests together —
-        # but it only pays off when xdist is not fighting a coverage merger.
         pytest tests/ -x -q --tb=short -m "not integration and not benchmark" \
+          -n 4 --dist loadfile --max-worker-restart=3 \
+          --durations=10
+
+    - name: Coverage (single serial pass, enforces the floor)
+      # Coverage is a REPORT, not a wall-clock gate: it runs once, serially (no xdist),
+      # so there is exactly one tracer and one merge. The 60% floor still fails the job,
+      # so a coverage regression stays visible.
+      if: needs.changes.outputs.docs_only != 'true'
+      run: |
+        source .venv/bin/activate
+        pytest tests/ -q --tb=short -m "not integration and not benchmark" \
+          -p no:cacheprovider \
           --cov=app \
           --cov-report=term \
           --cov-report=xml:coverage.xml \
