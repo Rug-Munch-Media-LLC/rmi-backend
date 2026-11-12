@@ -4,7 +4,11 @@ on:
   workflow_dispatch:
 jobs:
   mutation:
-    runs-on: docker
+    # `docker` is NOT a registered runner label (our pool advertises docker-x64,
+    # ubuntu-latest, talos-host), so this job queued FOREVER instead of failing —
+    # measured 0 executions while the same job shape elsewhere ran. Never a bare
+    # `docker`: name a label the pool actually carries.
+    runs-on: docker-x64
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
