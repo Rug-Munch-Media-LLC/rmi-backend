@@ -169,7 +169,12 @@ jobs:
       if: needs.changes.outputs.docs_only != 'true'
       run: |
         source .venv/bin/activate
-        pytest tests/ -x -q --tb=short -m "not integration and not benchmark" -n 4 --max-worker-restart=3 --dist=loadfile \
+        # NO `-n` WITH --cov (2026-11-12). xdist with coverage gives every worker its
+        # own collection of the whole suite AND its own coverage process to merge; on a
+        # 16-core box that multiplies the fixed cost instead of dividing the work.
+        # `--dist=loadfile` was the right instinct — it keeps a module's tests together —
+        # but it only pays off when xdist is not fighting a coverage merger.
+        pytest tests/ -x -q --tb=short -m "not integration and not benchmark" \
           --cov=app \
           --cov-report=term \
           --cov-report=xml:coverage.xml \
