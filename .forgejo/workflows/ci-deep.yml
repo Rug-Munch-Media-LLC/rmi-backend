@@ -17,6 +17,9 @@ jobs:
     # current 238-finding backlog is burned down, then flip to blocking.
     continue-on-error: true
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -35,6 +38,9 @@ jobs:
 
   commitlint:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       # full bookworm (not -slim): commitlint shells out to git, slim lacks it
       image: node:22-bookworm
@@ -63,6 +69,9 @@ jobs:
     # committed CHANGELOG.md (curated) is never clobbered by CI.
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: localhost/ci-alpine-node:3.19
     steps:
@@ -89,6 +98,9 @@ jobs:
 
   aiverify:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -116,6 +128,9 @@ jobs:
     # The gate will activate when .sql migration files are added to
     # alembic/versions/ or migrations/ directories.
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: node:22-bookworm-slim
     steps:
@@ -152,6 +167,9 @@ jobs:
     # and infra/. .sqlfluffignore excludes the ClickHouse TTL file whose
     # MODIFY TTL ... DELETE syntax the clickhouse dialect cannot parse yet.
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -169,6 +187,9 @@ jobs:
 
   api-lint:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -216,6 +237,9 @@ jobs:
     # reproducible baseline. The current-venv-running-old-code approach is
     # fragile; release tags are immutable and have known-good dependencies.
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -293,6 +317,9 @@ jobs:
     #   3. app.adapters are leaf modules (forbidden)
     # Static analysis only — no application code is imported.
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -304,6 +331,9 @@ jobs:
 
   bandit:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.12-nodejs22
     steps:
@@ -327,6 +357,9 @@ jobs:
 
   shellcheck:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       # node image: checkout@v4 is a node20 action (shellcheck image had no node).
       image: node:22-bookworm-slim
@@ -352,6 +385,9 @@ jobs:
     # node image + binary: checkout@v4 is a node20 action (the hadolint
     # image has no node, so the job died at checkout).
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: node:22-bookworm-slim
     steps:
@@ -365,6 +401,9 @@ jobs:
 
   layerlint:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       # localhost/ci-alpine-node:3.19 does not exist on this runner; node
       # image also satisfies checkout@v4's node20 requirement.
@@ -386,6 +425,9 @@ jobs:
 
   migration-test:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:15-alpine
@@ -437,6 +479,9 @@ jobs:
 
   deps-freshness:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -463,6 +508,9 @@ jobs:
     if: github.event_name == 'schedule'
     continue-on-error: true
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       # Standard python+node image: actions/checkout is a node action and
       # cannot run inside grafana/k6 (no node -> exitcode 127). k6 itself
@@ -503,6 +551,9 @@ jobs:
 
   mutation-test:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     continue-on-error: true  # informational only for now
     env:
       CI_GIT_TOKEN: ${{ github.token }}
@@ -532,6 +583,9 @@ jobs:
 
   crucible-gate:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     env:
       CI_GIT_TOKEN: ${{ github.token }}
     container:
@@ -562,6 +616,9 @@ jobs:
 
   slow-tests:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     continue-on-error: true
     env:
       CI_GIT_TOKEN: ${{ github.token }}
@@ -594,6 +651,9 @@ jobs:
     # thresholds, and the rerank/context-budget wiring. Deterministic dry run
     # (no Redis/Qdrant/Infinity required). BLOCKS on regression.
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     env:
       CI_GIT_TOKEN: ${{ github.token }}
     container:
@@ -617,6 +677,9 @@ jobs:
 
   pip-audit:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.12-nodejs22
     steps:
@@ -633,6 +696,9 @@ jobs:
 
   trivy-scan:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
     - name: Build image for scanning
@@ -653,6 +719,9 @@ jobs:
 
   fuzz:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     env:
       CI_GIT_TOKEN: ${{ github.token }}
     container:
@@ -677,6 +746,9 @@ jobs:
 
   contract-verify:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     env:
       CI_GIT_TOKEN: ${{ github.token }}
     container:
@@ -738,6 +810,9 @@ jobs:
 
   sbom:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
     - name: Generate SBOM (CycloneDX)
@@ -805,6 +880,9 @@ jobs:
    # ────────────────────────────────────────────────────────────────
   sign-image:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     if: github.ref == 'refs/heads/main'
     steps:
     - name: Install Cosign
@@ -846,6 +924,9 @@ jobs:
 
   ocr-review:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       image: node:22-bookworm-slim
     if: github.event_name == 'pull_request'
@@ -909,6 +990,9 @@ jobs:
 
   archfit:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 60
     container:
       # node image: checkout@v4 is a node20 action (golang image had no node).
       image: node:22-bookworm
@@ -958,6 +1042,9 @@ jobs:
 
   draugr:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 60
     container:
       # node image: checkout@v4 is a node20 action (golang image had no node).
       image: node:22-bookworm
@@ -1021,6 +1108,9 @@ jobs:
   # ── Gitleaks standalone (blocking) ────────────────────────────
   gitleaks:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -1037,6 +1127,9 @@ jobs:
 # Append these jobs under `jobs:` in any repo's ci.yml. Self-contained.
   supply-chain:
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -1056,6 +1149,9 @@ jobs:
   nightly-deep-scan:
     if: ${{ github.event_name == 'schedule' }}
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 60
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -1075,6 +1171,9 @@ jobs:
   nightly-api-fuzz:
     if: ${{ github.event_name == 'schedule' }}
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 60
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:

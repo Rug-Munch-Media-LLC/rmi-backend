@@ -43,6 +43,9 @@ jobs:
     # Classifies the diff so docs-only changes skip build/test. Fails open:
     # any classification error yields docs_only=false (run everything).
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     outputs:
@@ -74,6 +77,9 @@ jobs:
   build-and-test:
     needs: changes
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       # Needs node for actions/checkout (node20 runtime) AND python 3.11.
       # python:3.11-slim has no node -> "exec: node: not found" in checkout
@@ -244,6 +250,9 @@ jobs:
   semgrep:
     needs: changes
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.12-nodejs22
     steps:
@@ -312,6 +321,9 @@ jobs:
     # (--update-baseline); sync the toolkit with fleet-sync-gates.sh.
     # Runs on EVERY change including docs-only: branch protection requires it.
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
@@ -332,6 +344,9 @@ jobs:
     # (.serena/*.pkl caches, sbom.json, methodology-hook fixtures) that are a
     # separate remediation, not a PR verdict. Pinned binary + sha256, no credential.
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 15
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:

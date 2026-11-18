@@ -17,6 +17,9 @@ jobs:
   methodology-gate:
     name: Code, not methods
     runs-on: docker-x64
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     container:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:

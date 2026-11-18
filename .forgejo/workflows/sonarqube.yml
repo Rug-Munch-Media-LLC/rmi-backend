@@ -8,6 +8,9 @@ on:
 jobs:
   sonar:
     runs-on: ubuntu-latest
+    # Bounded on purpose — an uncapped job waits on the runner default,
+    # which is how a hung worker reads as a 20-minute suite (2026-11-18).
+    timeout-minutes: 25
     # Only run if both secrets are present — this is NOT a missing-SONAR bug.
     # This repo has never shipped with SONAR_HOST_URL/SONAR_TOKEN configured.
     # If/when infra provisions SonarQube, flip this to `always()` or remove.
