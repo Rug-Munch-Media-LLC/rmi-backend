@@ -164,6 +164,87 @@ async def get_crypto_fear_index() -> Any:
 # ── Aggregated Feed ────────────────────────────────────────
 
 
+#: Fear-index risk bands, from most to least severe.
+_FEAR_BANDS: tuple[tuple[int, str], ...] = (
+    (75, "EXTREME FEAR"),
+    (50, "FEAR"),
+    (25, "NEUTRAL"),
+    (10, "GREED"),
+    (0, "EXTREME GREED"),
+)
+
+
+def _fear_label(risk: float) -> str:
+    """The label for a 0..100 risk score (first band it reaches)."""
+    for threshold, label in _FEAR_BANDS:
+        if risk >= threshold:
+            return label
+    return "EXTREME GREED"
+
+
+async def _fear_index_item(pm_intel: Any, now_ts: str) -> IntelligenceItem | None:
+    """The fear-index card, or ``None`` when the source is unavailable."""
+    if pm_intel is None:
+        return None
+    try:
+        fear = await pm_intel.generate_crypto_fear_index()
+    except Exception as e:  # noqa: BLE001 — a missing index degrades, never 500s
+        logger.info(f"Crypto Fear Index unavailable: {e}")
+        return None
+    risk = float(fear.overall_risk)
+    return IntelligenceItem(
+        id=f"fear-index-{now_ts}",
+        title=f"Crypto Fear Index: {risk:.0f}/100 - {_fear_label(risk)}",
+        content=(
+            f"Exploit risk: {fear.exploit_risk:.0f}/100 | "
+            f"Regulatory: {fear.regulatory_risk:.0f}/100 | "
+            f"Stablecoin: {fear.stablecoin_risk:.0f}/100 | "
+            f"Exchange: {fear.exchange_risk:.0f}/100. "
+            f"Derived from live Polymarket + Kalshi + Manifold prediction markets."
+        ),
+        url="/intelligence",
+        source="Crypto Fear Index",
+        published_at=now_ts,
+        category="risk-index",
+        kind="index",
+        highlight=risk >= 50,
+        severity="high" if risk >= 50 else "medium",
+    )
+
+
+async def _content_items(limit: int, now_ts: str) -> list[IntelligenceItem]:
+    """The ranked content pool as feed items, or ``[]`` when it cannot answer.
+
+    Extracted so the endpoint itself stays a straight sequence of sources: the
+    feed's job is to combine, not to know how a story is scored or projected.
+    """
+    try:
+        from app.services.content_feed import ranked_feed
+
+        ranked, reason = await ranked_feed(limit=limit)
+        if reason:
+            logger.info(f"content pool unavailable: {reason}")
+            return []
+    except (ImportError, RuntimeError, OSError, ValueError) as e:
+        logger.info(f"Ranked content pool unavailable: {e}")
+        return []
+    return [
+        IntelligenceItem(
+            id=f"content-{story['id']}",
+            title=story["title"],
+            content=story["content"],
+            url=story["url"] or "/intelligence",
+            source=story["sourceLabel"],
+            published_at=story["timestamp"] or now_ts,
+            category=story["category"],
+            kind="post",
+            highlight=story["severity"] in ("critical", "high"),
+            severity=story["severity"],
+        )
+        for story in ranked
+    ]
+
+
 @router.get("/feed", response_model=IntelligenceFeedResponse)
 async def get_intelligence_feed(limit: int = Query(20, ge=1, le=50)) -> Any:
     """Get aggregated intelligence feed combining all sources.
@@ -177,30 +258,8 @@ async def get_intelligence_feed(limit: int = Query(20, ge=1, le=50)) -> Any:
     items: list[IntelligenceItem] = []
     now_ts = datetime.now(UTC).isoformat()
 
-    # 0. The ranked content pool — the cream, best first (NEW, primary).
-    try:
-        from app.services.content_feed import ranked_feed
-
-        ranked, reason = await ranked_feed(limit=limit)
-        if reason:
-            logger.info(f"content pool unavailable: {reason}")
-        for story in ranked:
-            items.append(
-                IntelligenceItem(
-                    id=f"content-{story['id']}",
-                    title=story["title"],
-                    content=story["content"],
-                    url=story["url"] or "/intelligence",
-                    source=story["sourceLabel"],
-                    published_at=story["timestamp"] or now_ts,
-                    category=story["category"],
-                    kind="post",
-                    highlight=story["severity"] in ("critical", "high"),
-                    severity=story["severity"],
-                )
-            )
-    except Exception as e:  # a content-pool failure degrades, never 500s
-        logger.info(f"Ranked content pool unavailable: {e}")
+    # 0. The ranked content pool — the cream, best first (primary).
+    items.extend(await _content_items(limit, now_ts))
 
     # 1. Prediction market signals (highest priority - forward-looking)
     if pm_intel:
@@ -225,42 +284,9 @@ async def get_intelligence_feed(limit: int = Query(20, ge=1, le=50)) -> Any:
         except Exception as e:
             logger.info(f"Prediction market signals unavailable: {e}")
     # 2. Crypto Fear Index summary
-    if pm_intel:
-        try:
-            fear = await pm_intel.generate_crypto_fear_index()
-            risk_label = (
-                "EXTREME FEAR"
-                if fear.overall_risk >= 75
-                else "FEAR"
-                if fear.overall_risk >= 50
-                else "NEUTRAL"
-                if fear.overall_risk >= 25
-                else "GREED"
-                if fear.overall_risk >= 10
-                else "EXTREME GREED"
-            )
-            items.append(
-                IntelligenceItem(
-                    id=f"fear-index-{now_ts}",
-                    title=f"Crypto Fear Index: {fear.overall_risk:.0f}/100 - {risk_label}",
-                    content=(
-                        f"Exploit risk: {fear.exploit_risk:.0f}/100 | "
-                        f"Regulatory: {fear.regulatory_risk:.0f}/100 | "
-                        f"Stablecoin: {fear.stablecoin_risk:.0f}/100 | "
-                        f"Exchange: {fear.exchange_risk:.0f}/100. "
-                        f"Derived from live Polymarket + Kalshi + Manifold prediction markets."
-                    ),
-                    url="/intelligence",
-                    source="Crypto Fear Index",
-                    published_at=now_ts,
-                    category="risk-index",
-                    kind="index",
-                    highlight=(fear.overall_risk >= 50),
-                    severity="high" if fear.overall_risk >= 50 else "medium",
-                )
-            )
-        except Exception as e:
-            logger.info(f"Crypto Fear Index unavailable: {e}")
+    fear_item = await _fear_index_item(pm_intel, now_ts)
+    if fear_item is not None:
+        items.append(fear_item)
     # 3. Prediction market data sources status
     items.append(
         IntelligenceItem(

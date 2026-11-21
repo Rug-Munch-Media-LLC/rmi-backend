@@ -135,6 +135,46 @@ def _score(payload: dict[str, Any]) -> float:
     return 0.0
 
 
+def _first(payload: dict[str, Any], *keys: str) -> str:
+    """First non-empty string among *keys*, else ``""``.
+
+    The collections disagree on field names (``title`` vs none, ``content`` vs
+    ``story.summary``, ``id`` vs ``story_id``). Resolving that in one place keeps
+    the per-field branching out of :func:`_item`, whose job is only to shape the
+    item once the values are known.
+    """
+    for key in keys:
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _body(payload: dict[str, Any]) -> str:
+    """The item's body text from whichever collection family supplied it."""
+    story = payload.get("story")
+    if isinstance(story, dict):
+        summary = story.get("summary")
+        if isinstance(summary, str) and summary.strip():
+            return summary.strip()
+    return _first(payload, "content", "text")
+
+
+def _headline(payload: dict[str, Any], body: str) -> str:
+    """A title: the payload's own, else the body's first line."""
+    return _first(payload, "title") or body.split("\n", 1)[0][:140].rstrip(".")
+
+
+def _severity_for_item(payload: dict[str, Any], score: float) -> str:
+    """The payload's severity if it is one we render, else derived from score.
+
+    Collections that carry no severity (``news_v2``) would otherwise all render
+    as "info", so the cream would never be highlighted.
+    """
+    raw = _first(payload, "severity").lower()
+    return raw if raw in _SEVERITIES else _severity_for(score)
+
+
 def _item(payload: dict[str, Any], collection: str, score: float) -> dict[str, Any]:
     """Project a Qdrant payload onto the feed's item shape.
 
@@ -142,39 +182,21 @@ def _item(payload: dict[str, Any], collection: str, score: float) -> dict[str, A
       * ``news_v2``      — title at top level, body in ``story.summary``
       * ``social_intel`` — body in ``content``, no title (first line becomes one)
     """
-    story = payload.get("story") if isinstance(payload.get("story"), dict) else {}
-    content = str(
-        payload.get("content") or story.get("summary") or payload.get("text") or ""
-    ).strip()
-    title = str(payload.get("title") or "").strip()
-    if not title:
-        title = content.split("\n", 1)[0][:140].rstrip(".")
-
-    severity = str(payload.get("severity") or "").strip().lower()
-    if severity not in _SEVERITIES:
-        severity = _severity_for(score)
+    body = _body(payload)
     return {
-        "id": str(
-            payload.get("story_id")
-            or payload.get("id")
-            or f"{collection}-{abs(hash(content)) % 10**9}"
-        ),
+        "id": _first(payload, "story_id", "id")
+        or f"{collection}-{abs(hash(body)) % 10**9}",
         "kind": "post",
-        "title": title,
-        "content": content[:2000],
-        "author": str(payload.get("source") or "Rug Munch Intel"),
+        "title": _headline(payload, body),
+        "content": body[:2000],
+        "author": _first(payload, "source") or "Rug Munch Intel",
         "handle": "@cryptorugmuncher",
         "verified": True,
-        "url": str(payload.get("url") or payload.get("source_url") or ""),
-        "sourceLabel": str(payload.get("source") or collection),
-        "timestamp": str(
-            payload.get("ts")
-            or payload.get("created_at")
-            or payload.get("updated_at")
-            or ""
-        ),
-        "severity": severity,
-        "category": str(payload.get("type") or payload.get("category") or collection),
+        "url": _first(payload, "url", "source_url"),
+        "sourceLabel": _first(payload, "source") or collection,
+        "timestamp": _first(payload, "ts", "created_at", "updated_at"),
+        "severity": _severity_for_item(payload, score),
+        "category": _first(payload, "type", "category") or collection,
         "_score": round(score, 6),
     }
 
