@@ -22,7 +22,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.core.logging import get_logger
-from app.services.ghost_content import GhostUnavailable, fetch_post_by_slug, fetch_published_posts
+from app.services.ghost_content import (
+    GhostUnavailable,
+    fetch_post_by_slug,
+    fetch_published_posts,
+)
 
 logger = get_logger(__name__)
 
@@ -162,10 +166,41 @@ async def get_crypto_fear_index() -> Any:
 
 @router.get("/feed", response_model=IntelligenceFeedResponse)
 async def get_intelligence_feed(limit: int = Query(20, ge=1, le=50)) -> Any:
-    """Get aggregated intelligence feed combining all sources."""
+    """Get aggregated intelligence feed combining all sources.
+
+    2026-11-21: the **ranked content pool** leads. It is the same pool the
+    pipeline publishes to Telegram, so the feed page and the channels are two
+    views of ONE ranking rather than two competing sources. Prediction-market
+    signals and the fear index follow as supplementary items.
+    """
     _get_pm_intel()
-    items = []
+    items: list[IntelligenceItem] = []
     now_ts = datetime.now(UTC).isoformat()
+
+    # 0. The ranked content pool — the cream, best first (NEW, primary).
+    try:
+        from app.services.content_feed import ranked_feed
+
+        ranked, reason = await ranked_feed(limit=limit)
+        if reason:
+            logger.info(f"content pool unavailable: {reason}")
+        for story in ranked:
+            items.append(
+                IntelligenceItem(
+                    id=f"content-{story['id']}",
+                    title=story["title"],
+                    content=story["content"],
+                    url=story["url"] or "/intelligence",
+                    source=story["sourceLabel"],
+                    published_at=story["timestamp"] or now_ts,
+                    category=story["category"],
+                    kind="post",
+                    highlight=story["severity"] in ("critical", "high"),
+                    severity=story["severity"],
+                )
+            )
+    except Exception as e:  # a content-pool failure degrades, never 500s
+        logger.info(f"Ranked content pool unavailable: {e}")
 
     # 1. Prediction market signals (highest priority - forward-looking)
     if pm_intel:
@@ -298,7 +333,9 @@ async def get_latest_intelligence() -> Any:
 async def ghost_feed_posts(
     limit: int = Query(20, ge=1, le=50),
     page: int = Query(1, ge=1),
-    tag: str = Query("", description="Filter by Ghost tag slug (e.g. newsletter, blog)"),
+    tag: str = Query(
+        "", description="Filter by Ghost tag slug (e.g. newsletter, blog)"
+    ),
 ) -> Any:
     """Published Ghost posts, newest first - the CMS behind the site's content
     surfaces. Read-only and public; the Content API key stays server-side.
@@ -317,7 +354,9 @@ async def ghost_feed_post(slug: str) -> Any:
     try:
         post = await fetch_post_by_slug(slug)
     except GhostUnavailable as exc:
-        logger.warning("ghost_post_degraded slug=%s code=%s host=%s", slug, exc.code, exc.host)
+        logger.warning(
+            "ghost_post_degraded slug=%s code=%s host=%s", slug, exc.code, exc.host
+        )
         return JSONResponse(status_code=503, content=exc.payload())
     if post is None:
         raise HTTPException(status_code=404, detail="post not found")
@@ -344,18 +383,27 @@ async def ghost_post_reactions(slug: str) -> dict[str, Any]:
         r = await get_redis_async()
         raw = await r.hgetall(_reaction_key(slug)) if r else {}
         # Core pool uses decode_responses=False -> bytes keys/values.
-        counts = {(k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()}
+        counts = {
+            (k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()
+        }
     except Exception:
         counts = {}
-    return {"slug": slug, "reactions": {k: int(counts.get(k, 0)) for k in _REACTION_KINDS}}
+    return {
+        "slug": slug,
+        "reactions": {k: int(counts.get(k, 0)) for k in _REACTION_KINDS},
+    }
 
 
 @router.post("/ghost/posts/{slug}/reactions", summary="React to a Ghost post")
-async def ghost_post_react(slug: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+async def ghost_post_react(
+    slug: str, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
     kind = str(body.get("kind", "")).lower()
     client_id = str(body.get("client_id", ""))[:64]
     if kind not in _REACTION_KINDS:
-        raise HTTPException(status_code=422, detail=f"reaction must be one of {_REACTION_KINDS}")
+        raise HTTPException(
+            status_code=422, detail=f"reaction must be one of {_REACTION_KINDS}"
+        )
     if not client_id:
         raise HTTPException(status_code=422, detail="client_id required")
     from app.core.redis import get_redis_async
@@ -370,7 +418,13 @@ async def ghost_post_react(slug: str, body: dict[str, Any] = Body(...)) -> dict[
             await r.expire(voter_key, 86400 * 30)
             await r.hincrby(_reaction_key(slug), kind, 1)
         raw = await r.hgetall(_reaction_key(slug))
-        counts = {(k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()}
-        return {"slug": slug, "reactions": {k: int(counts.get(k, 0)) for k in _REACTION_KINDS}, "added": bool(added)}
+        counts = {
+            (k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()
+        }
+        return {
+            "slug": slug,
+            "reactions": {k: int(counts.get(k, 0)) for k in _REACTION_KINDS},
+            "added": bool(added),
+        }
     except Exception as exc:
         raise HTTPException(status_code=503, detail="reactions unavailable") from exc

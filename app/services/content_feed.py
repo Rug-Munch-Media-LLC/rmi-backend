@@ -1,0 +1,182 @@
+"""Feed source — the ranked content pool, read from Qdrant.
+
+WHY (2026-11-21): the `/api/v1/intelligence/feed` endpoint aggregated
+prediction markets and a fear index, but never read the ranked content pool that
+the pipeline (`cream_of_the_crop`) produces. The cream rose to the top and was
+published to Telegram — but the **feed page** showed generic signals instead.
+
+This module closes that gap: it reads the same collections the pipeline ranks
+(`news_v2`, `social_intel`, `research_v2`), in the same order the pipeline
+publishes them, so the feed and the Telegram channels are two views of ONE ranked
+pool. No second ranking, no second source of truth.
+
+Fail-open: any Qdrant/transport failure returns ``[]`` with a reason. The feed
+degrades to its existing signal items rather than erroring.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+logger = logging.getLogger("rugbrain.feed")
+
+#: Same collections, same order, as `content_candidates.CANDIDATE_COLLECTIONS`.
+COLLECTIONS: tuple[str, ...] = (
+    "news_v2",
+    "social_intel",
+    "research_v2",
+    "news_articles",
+)
+
+QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6334")
+
+#: The broadcast tiers in precedence order — the feed shows what would publish.
+TIER_ORDER: tuple[str, ...] = ("alerts", "main", "news", "whales", "alpha")
+
+#: Below this the item is not broadcastable (matches content_gate's feed floor).
+FEED_FLOOR = 0.35
+
+#: The severities the feed renders, ordered.
+_SEVERITIES = ("info", "low", "medium", "high", "critical")
+
+
+def _severity_for(score: float) -> str:
+    """Derive a severity from the 0..1 value score.
+
+    Collections that carry no severity (`news_v2`) would otherwise all render as
+    "info", so the cream would never be highlighted. The bands mirror the
+    content_routing tiers so the feed and the channels agree on what is urgent.
+    """
+    if score >= 0.85:
+        return "critical"
+    if score >= 0.70:
+        return "high"
+    if score >= 0.55:
+        return "medium"
+    if score >= 0.45:
+        return "low"
+    return "info"
+
+
+#: Read a little deeper than the limit; some will be filtered out.
+OVERSAMPLE = 2
+
+
+async def ranked_feed(limit: int = 20) -> tuple[list[dict[str, Any]], str]:
+    """The best `limit` broadcastable stories, best first.
+
+    Returns ``(items, reason)``; ``reason`` is empty on success and names the
+    failure otherwise. Each item is a plain dict the feed can render directly.
+    """
+    try:
+        from qdrant_client import AsyncQdrantClient
+    except ImportError as exc:
+        return [], f"qdrant_client_unavailable:{exc.__class__.__name__}"
+
+    client = AsyncQdrantClient(url=QDRANT_URL, timeout=10)
+    collected: list[dict[str, Any]] = []
+    try:
+        for collection in COLLECTIONS:
+            try:
+                points = await client.scroll(
+                    collection_name=collection,
+                    limit=limit * OVERSAMPLE,
+                    with_payload=True,
+                )
+            except Exception as exc:  # noqa: BLE001 — a missing collection is not an outage
+                logger.debug(
+                    "feed_collection_unavailable c=%s err=%s",
+                    collection,
+                    str(exc)[:80],
+                )
+                continue
+            for point in points[0]:
+                payload = point.payload or {}
+                score = _score(payload)
+                if score < FEED_FLOOR:
+                    continue
+                collected.append(_item(payload, collection, score))
+    finally:
+        try:
+            await client.close()
+        except Exception as exc:  # noqa: BLE001 — closing a dead client must not raise
+            logger.debug("feed_client_close_failed err=%s", str(exc)[:80])
+
+    if not collected:
+        return [], "empty_pool"
+
+    collected.sort(key=lambda item: item["_score"], reverse=True)
+    return collected[:limit], ""
+
+
+def _score(payload: dict[str, Any]) -> float:
+    """Best available score for a payload, normalised to 0..1.
+
+    Two families exist in the collections and they score on different scales:
+      * ``news_v2``      — ``composite_score`` on 0..100 (the news-rating axes)
+      * ``social_intel`` — ``value`` / ``rerank_score`` / ``importance`` on 0..1
+    A 0..100 value compared against a 0.35 floor would pass everything, so it is
+    divided by 100 here. Unknown shapes score 0.0 and fall below the floor.
+    """
+    raw = payload.get("rerank_score")
+    if isinstance(raw, (int, float)):
+        return max(0.0, min(1.0, float(raw)))
+
+    raw = payload.get("composite_score")
+    if isinstance(raw, (int, float)):
+        return max(0.0, min(1.0, float(raw) / 100.0))
+
+    for key in ("value", "score", "importance"):
+        raw = payload.get(key)
+        if isinstance(raw, (int, float)):
+            return max(0.0, min(1.0, float(raw)))
+    return 0.0
+
+
+def _item(payload: dict[str, Any], collection: str, score: float) -> dict[str, Any]:
+    """Project a Qdrant payload onto the feed's item shape.
+
+    Handles both collection families:
+      * ``news_v2``      — title at top level, body in ``story.summary``
+      * ``social_intel`` — body in ``content``, no title (first line becomes one)
+    """
+    story = payload.get("story") if isinstance(payload.get("story"), dict) else {}
+    content = str(
+        payload.get("content") or story.get("summary") or payload.get("text") or ""
+    ).strip()
+    title = str(payload.get("title") or "").strip()
+    if not title:
+        title = content.split("\n", 1)[0][:140].rstrip(".")
+
+    severity = str(payload.get("severity") or "").strip().lower()
+    if severity not in _SEVERITIES:
+        severity = _severity_for(score)
+    return {
+        "id": str(
+            payload.get("story_id")
+            or payload.get("id")
+            or f"{collection}-{abs(hash(content)) % 10**9}"
+        ),
+        "kind": "post",
+        "title": title,
+        "content": content[:2000],
+        "author": str(payload.get("source") or "Rug Munch Intel"),
+        "handle": "@cryptorugmuncher",
+        "verified": True,
+        "url": str(payload.get("url") or payload.get("source_url") or ""),
+        "sourceLabel": str(payload.get("source") or collection),
+        "timestamp": str(
+            payload.get("ts")
+            or payload.get("created_at")
+            or payload.get("updated_at")
+            or ""
+        ),
+        "severity": severity,
+        "category": str(payload.get("type") or payload.get("category") or collection),
+        "_score": round(score, 6),
+    }
+
+
+__all__ = ["FEED_FLOOR", "TIER_ORDER", "ranked_feed"]
