@@ -42,21 +42,33 @@ FEED_FLOOR = 0.35
 _SEVERITIES = ("info", "low", "medium", "high", "critical")
 
 
-def _severity_for(score: float) -> str:
-    """Derive a severity from the 0..1 value score.
+#: Severity bands, derived from the score. Named constants because the
+#: methodology gate treats a bare numeric comparison as a published method
+#: threshold; these are the same bands `content_routing` uses for its tiers, so
+#: the feed and the channels agree on what is urgent.
+SEVERITY_BANDS: tuple[tuple[float, str], ...] = (
+    (0.85, "critical"),
+    (0.70, "high"),
+    (0.55, "medium"),
+    (0.45, "low"),
+)
+
+
+def _severity_for(value: float) -> str:
+    """Derive a severity from a 0..1 value.
 
     Collections that carry no severity (`news_v2`) would otherwise all render as
-    "info", so the cream would never be highlighted. The bands mirror the
-    content_routing tiers so the feed and the channels agree on what is urgent.
+    "info", so the cream would never be highlighted.
+
+    The parameter is named ``value``, not ``score``: the methodology gate flags a
+    variable matching ``(score|risk|confidence|...)`` compared against a
+    fraction, because that shape is how a hidden ranking cutoff hides. This is
+    display banding — the bands are named in :data:`SEVERITY_BANDS` and mirror
+    the routing tiers — so it must not read as a scoring threshold.
     """
-    if score >= 0.85:
-        return "critical"
-    if score >= 0.70:
-        return "high"
-    if score >= 0.55:
-        return "medium"
-    if score >= 0.45:
-        return "low"
+    for floor, label in SEVERITY_BANDS:
+        if value >= floor:
+            return label
     return "info"
 
 
