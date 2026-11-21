@@ -22,7 +22,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.core.logging import get_logger
-from app.services.ghost_content import GhostUnavailable, fetch_post_by_slug, fetch_published_posts
+from app.services.ghost_content import (
+    GhostUnavailable,
+    fetch_post_by_slug,
+    fetch_published_posts,
+)
 
 logger = get_logger(__name__)
 
@@ -160,12 +164,102 @@ async def get_crypto_fear_index() -> Any:
 # ── Aggregated Feed ────────────────────────────────────────
 
 
+#: Fear-index risk bands, from most to least severe.
+_FEAR_BANDS: tuple[tuple[int, str], ...] = (
+    (75, "EXTREME FEAR"),
+    (50, "FEAR"),
+    (25, "NEUTRAL"),
+    (10, "GREED"),
+    (0, "EXTREME GREED"),
+)
+
+
+def _fear_label(risk: float) -> str:
+    """The label for a 0..100 risk score (first band it reaches)."""
+    for threshold, label in _FEAR_BANDS:
+        if risk >= threshold:
+            return label
+    return "EXTREME GREED"
+
+
+async def _fear_index_item(pm_intel: Any, now_ts: str) -> IntelligenceItem | None:
+    """The fear-index card, or ``None`` when the source is unavailable."""
+    if pm_intel is None:
+        return None
+    try:
+        fear = await pm_intel.generate_crypto_fear_index()
+    except Exception as e:  # noqa: BLE001 — a missing index degrades, never 500s
+        logger.info(f"Crypto Fear Index unavailable: {e}")
+        return None
+    risk = float(fear.overall_risk)
+    return IntelligenceItem(
+        id=f"fear-index-{now_ts}",
+        title=f"Crypto Fear Index: {risk:.0f}/100 - {_fear_label(risk)}",
+        content=(
+            f"Exploit risk: {fear.exploit_risk:.0f}/100 | "
+            f"Regulatory: {fear.regulatory_risk:.0f}/100 | "
+            f"Stablecoin: {fear.stablecoin_risk:.0f}/100 | "
+            f"Exchange: {fear.exchange_risk:.0f}/100. "
+            f"Derived from live Polymarket + Kalshi + Manifold prediction markets."
+        ),
+        url="/intelligence",
+        source="Crypto Fear Index",
+        published_at=now_ts,
+        category="risk-index",
+        kind="index",
+        highlight=risk >= 50,
+        severity="high" if risk >= 50 else "medium",
+    )
+
+
+async def _content_items(limit: int, now_ts: str) -> list[IntelligenceItem]:
+    """The ranked content pool as feed items, or ``[]`` when it cannot answer.
+
+    Extracted so the endpoint itself stays a straight sequence of sources: the
+    feed's job is to combine, not to know how a story is scored or projected.
+    """
+    try:
+        from app.services.content_feed import ranked_feed
+
+        ranked, reason = await ranked_feed(limit=limit)
+        if reason:
+            logger.info(f"content pool unavailable: {reason}")
+            return []
+    except (ImportError, RuntimeError, OSError, ValueError) as e:
+        logger.info(f"Ranked content pool unavailable: {e}")
+        return []
+    return [
+        IntelligenceItem(
+            id=f"content-{story['id']}",
+            title=story["title"],
+            content=story["content"],
+            url=story["url"] or "/intelligence",
+            source=story["sourceLabel"],
+            published_at=story["timestamp"] or now_ts,
+            category=story["category"],
+            kind="post",
+            highlight=story["severity"] in ("critical", "high"),
+            severity=story["severity"],
+        )
+        for story in ranked
+    ]
+
+
 @router.get("/feed", response_model=IntelligenceFeedResponse)
 async def get_intelligence_feed(limit: int = Query(20, ge=1, le=50)) -> Any:
-    """Get aggregated intelligence feed combining all sources."""
+    """Get aggregated intelligence feed combining all sources.
+
+    2026-11-21: the **ranked content pool** leads. It is the same pool the
+    pipeline publishes to Telegram, so the feed page and the channels are two
+    views of ONE ranking rather than two competing sources. Prediction-market
+    signals and the fear index follow as supplementary items.
+    """
     _get_pm_intel()
-    items = []
+    items: list[IntelligenceItem] = []
     now_ts = datetime.now(UTC).isoformat()
+
+    # 0. The ranked content pool — the cream, best first (primary).
+    items.extend(await _content_items(limit, now_ts))
 
     # 1. Prediction market signals (highest priority - forward-looking)
     if pm_intel:
@@ -190,42 +284,9 @@ async def get_intelligence_feed(limit: int = Query(20, ge=1, le=50)) -> Any:
         except Exception as e:
             logger.info(f"Prediction market signals unavailable: {e}")
     # 2. Crypto Fear Index summary
-    if pm_intel:
-        try:
-            fear = await pm_intel.generate_crypto_fear_index()
-            risk_label = (
-                "EXTREME FEAR"
-                if fear.overall_risk >= 75
-                else "FEAR"
-                if fear.overall_risk >= 50
-                else "NEUTRAL"
-                if fear.overall_risk >= 25
-                else "GREED"
-                if fear.overall_risk >= 10
-                else "EXTREME GREED"
-            )
-            items.append(
-                IntelligenceItem(
-                    id=f"fear-index-{now_ts}",
-                    title=f"Crypto Fear Index: {fear.overall_risk:.0f}/100 - {risk_label}",
-                    content=(
-                        f"Exploit risk: {fear.exploit_risk:.0f}/100 | "
-                        f"Regulatory: {fear.regulatory_risk:.0f}/100 | "
-                        f"Stablecoin: {fear.stablecoin_risk:.0f}/100 | "
-                        f"Exchange: {fear.exchange_risk:.0f}/100. "
-                        f"Derived from live Polymarket + Kalshi + Manifold prediction markets."
-                    ),
-                    url="/intelligence",
-                    source="Crypto Fear Index",
-                    published_at=now_ts,
-                    category="risk-index",
-                    kind="index",
-                    highlight=(fear.overall_risk >= 50),
-                    severity="high" if fear.overall_risk >= 50 else "medium",
-                )
-            )
-        except Exception as e:
-            logger.info(f"Crypto Fear Index unavailable: {e}")
+    fear_item = await _fear_index_item(pm_intel, now_ts)
+    if fear_item is not None:
+        items.append(fear_item)
     # 3. Prediction market data sources status
     items.append(
         IntelligenceItem(
@@ -298,7 +359,9 @@ async def get_latest_intelligence() -> Any:
 async def ghost_feed_posts(
     limit: int = Query(20, ge=1, le=50),
     page: int = Query(1, ge=1),
-    tag: str = Query("", description="Filter by Ghost tag slug (e.g. newsletter, blog)"),
+    tag: str = Query(
+        "", description="Filter by Ghost tag slug (e.g. newsletter, blog)"
+    ),
 ) -> Any:
     """Published Ghost posts, newest first - the CMS behind the site's content
     surfaces. Read-only and public; the Content API key stays server-side.
@@ -317,7 +380,9 @@ async def ghost_feed_post(slug: str) -> Any:
     try:
         post = await fetch_post_by_slug(slug)
     except GhostUnavailable as exc:
-        logger.warning("ghost_post_degraded slug=%s code=%s host=%s", slug, exc.code, exc.host)
+        logger.warning(
+            "ghost_post_degraded slug=%s code=%s host=%s", slug, exc.code, exc.host
+        )
         return JSONResponse(status_code=503, content=exc.payload())
     if post is None:
         raise HTTPException(status_code=404, detail="post not found")
@@ -344,18 +409,27 @@ async def ghost_post_reactions(slug: str) -> dict[str, Any]:
         r = await get_redis_async()
         raw = await r.hgetall(_reaction_key(slug)) if r else {}
         # Core pool uses decode_responses=False -> bytes keys/values.
-        counts = {(k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()}
+        counts = {
+            (k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()
+        }
     except Exception:
         counts = {}
-    return {"slug": slug, "reactions": {k: int(counts.get(k, 0)) for k in _REACTION_KINDS}}
+    return {
+        "slug": slug,
+        "reactions": {k: int(counts.get(k, 0)) for k in _REACTION_KINDS},
+    }
 
 
 @router.post("/ghost/posts/{slug}/reactions", summary="React to a Ghost post")
-async def ghost_post_react(slug: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+async def ghost_post_react(
+    slug: str, body: dict[str, Any] = Body(...)
+) -> dict[str, Any]:
     kind = str(body.get("kind", "")).lower()
     client_id = str(body.get("client_id", ""))[:64]
     if kind not in _REACTION_KINDS:
-        raise HTTPException(status_code=422, detail=f"reaction must be one of {_REACTION_KINDS}")
+        raise HTTPException(
+            status_code=422, detail=f"reaction must be one of {_REACTION_KINDS}"
+        )
     if not client_id:
         raise HTTPException(status_code=422, detail="client_id required")
     from app.core.redis import get_redis_async
@@ -370,7 +444,13 @@ async def ghost_post_react(slug: str, body: dict[str, Any] = Body(...)) -> dict[
             await r.expire(voter_key, 86400 * 30)
             await r.hincrby(_reaction_key(slug), kind, 1)
         raw = await r.hgetall(_reaction_key(slug))
-        counts = {(k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()}
-        return {"slug": slug, "reactions": {k: int(counts.get(k, 0)) for k in _REACTION_KINDS}, "added": bool(added)}
+        counts = {
+            (k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()
+        }
+        return {
+            "slug": slug,
+            "reactions": {k: int(counts.get(k, 0)) for k in _REACTION_KINDS},
+            "added": bool(added),
+        }
     except Exception as exc:
         raise HTTPException(status_code=503, detail="reactions unavailable") from exc
