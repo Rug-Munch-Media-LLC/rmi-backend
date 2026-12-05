@@ -23,7 +23,9 @@ from app.integrations.qdrant_vectors import vector_name
 
 logger = logging.getLogger(__name__)
 
-_RUGBRAIN_API_URL: str = os.getenv("RAG_API_URL", "http://rugbrain-api:8012/api/v1").rstrip("/")
+_RUGBRAIN_API_URL: str = os.getenv(
+    "RAG_API_URL", "http://rugbrain-api:8012/api/v1"
+).rstrip("/")
 _RUGBRAIN_API_KEY: str = resolve_key("RMI_RAG_API_KEY")
 _HTTP_TIMEOUT: int = int(os.getenv("RAG_HTTP_TIMEOUT", "300"))
 
@@ -32,7 +34,7 @@ _HTTP_TIMEOUT: int = int(os.getenv("RAG_HTTP_TIMEOUT", "300"))
 # Auth validates an exact match, so send ONLY the active segment — never the
 # raw ``new,old`` blob. The rag-api HTTP hop is also unreachable from the
 # backend container when rag-api binds host-loopback (127.0.0.1:8012); when it
-# is, we fall back to querying Qdrant directly (rmi-qdrant-v2:6333) with a
+# is, we fall back to querying Qdrant directly (rmi-qdrant-v2:6334) with a
 # locally-computed DeepInfra Qwen3-Embedding-4B vector (same 2560-dim space).
 
 
@@ -45,7 +47,9 @@ def _split_key_rotation(key: str) -> str:
 
 
 def _qdrant_base() -> str:
-    return os.getenv("QDRANT_URL", os.getenv("QDRANT_FALLBACK", "http://rmi-qdrant-v2:6333")).rstrip("/")
+    return os.getenv(
+        "QDRANT_URL", os.getenv("QDRANT_FALLBACK", "http://rmi-qdrant-v2:6334")
+    ).rstrip("/")
 
 
 async def _deepinfra_embed(query: str) -> list[float] | None:
@@ -60,7 +64,10 @@ async def _deepinfra_embed(query: str) -> list[float] | None:
             r = await client.post(
                 url,
                 json={"model": model, "input": query},
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json",
+                },
             )
         if r.status_code != 200:
             logger.warning("deepinfra_embed_non_200 status=%s", r.status_code)
@@ -73,7 +80,9 @@ async def _deepinfra_embed(query: str) -> list[float] | None:
         return None
 
 
-async def _qdrant_direct_search(query: str, collections: list[str], limit: int) -> list[dict[str, Any]]:
+async def _qdrant_direct_search(
+    query: str, collections: list[str], limit: int
+) -> list[dict[str, Any]]:
     """Direct Qdrant search: embed once, fan out over every collection.
 
     Returns rugbrain-shaped hits; never raises (``[]`` on failure)."""
@@ -94,7 +103,9 @@ async def _qdrant_direct_search(query: str, collections: list[str], limit: int) 
                     headers={"Content-Type": "application/json"},
                 )
             if r.status_code != 200:
-                logger.warning("qdrant_direct_non_200 collection=%s status=%s", col, r.status_code)
+                logger.warning(
+                    "qdrant_direct_non_200 collection=%s status=%s", col, r.status_code
+                )
                 return []
             raw = r.json()
             result = raw.get("result") if isinstance(raw, dict) else None
@@ -208,7 +219,7 @@ async def rugbrain_search(
     Primary: ``POST /api/v1/search/multi`` (RRF across collections). When the
     rugbrain API is unreachable (backend container can't reach the host's
     loopback-bound rag-api) or errors, we fall back to querying Qdrant directly
-    (``rmi-qdrant-v2:6333``) with a DeepInfra Qwen3-Embedding-4B vector — same
+    (``rmi-qdrant-v2:6334``) with a DeepInfra Qwen3-Embedding-4B vector — same
     grounded intel, no broken HTTP hop. ``rerank`` is honored on the HTTP lane;
     the direct lane skips the cross-encoder (down as of 2026-08-30). The key is
     rotation-split so a ``new,old`` rotation sends only the active segment.
@@ -227,7 +238,9 @@ async def rugbrain_search(
     # reachable from an rmi-backend Docker container, so Qdrant direct is the
     # reliable lane. DeepInfra Qwen3-Embedding-4B (2560-dim) matches the corpus.
     try:
-        direct = await _qdrant_direct_search(query, collections or ["threat_intel_v2"], limit)
+        direct = await _qdrant_direct_search(
+            query, collections or ["threat_intel_v2"], limit
+        )
         if direct:
             logger.info("rugbrain_search_qdrant_direct hits=%d", len(direct))
             return direct
@@ -278,13 +291,19 @@ async def _deepinfra_news_rerank(
     key = _split_key_rotation(resolve_key("DEEPINFRA_API_KEY"))
     if not key or not candidates:
         return None
-    docs = [str((c.get("metadata") or {}).get("title") or c.get("content") or "")[:8000] for c in candidates]
+    docs = [
+        str((c.get("metadata") or {}).get("title") or c.get("content") or "")[:8000]
+        for c in candidates
+    ]
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.post(
                 f"{url}/{model}",
                 json={"queries": [query], "documents": docs},
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json",
+                },
             )
         if r.status_code != 200:
             logger.warning("deepinfra_news_rerank status=%s", r.status_code)
@@ -301,7 +320,9 @@ async def _deepinfra_news_rerank(
         items: list[dict[str, Any]] = []
         for c in candidates[:limit]:
             raw_meta = c.get("metadata")
-            meta: dict[str, Any] = raw_meta if isinstance((raw_meta := c.get("metadata")), dict) else {}
+            meta: dict[str, Any] = (
+                raw_meta if isinstance((raw_meta := c.get("metadata")), dict) else {}
+            )
             items.append(
                 {
                     "id": meta.get("news_id") or c.get("doc_id") or "",
@@ -349,7 +370,9 @@ async def rugbrain_news_rerank(
     if category:
         body["category"] = category
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_s, connect=1.5)) as client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_s, connect=1.5)
+        ) as client:
             r = await client.post(
                 f"{_RUGBRAIN_API_URL}/rag/news-rerank",
                 json=body,
@@ -360,7 +383,9 @@ async def rugbrain_news_rerank(
             if isinstance(items, list) and items:
                 return items
         else:
-            logger.warning("rugbrain_news_rerank status=%s body=%s", r.status_code, r.text[:150])
+            logger.warning(
+                "rugbrain_news_rerank status=%s body=%s", r.status_code, r.text[:150]
+            )
     except Exception as e:
         logger.warning("rugbrain_news_rerank_error: %s", e)
 

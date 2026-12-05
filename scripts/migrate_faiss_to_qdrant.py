@@ -35,11 +35,13 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 FAISS_DATA_DIR = os.getenv("FAISS_DATA_DIR", "/app/data/faiss")
-QDRANT_URL = os.getenv("QDRANT_URL", "http://rmi-qdrant:6333").rstrip("/")
+QDRANT_URL = os.getenv("QDRANT_URL", "http://rmi-qdrant:6334").rstrip("/")
 WALLET_COLLECTION = os.getenv("WALLET_EMBEDDINGS_COLLECTION", "wallet_embeddings")
 
 REDIS_HOST = os.getenv("REDIS_HOST", "rmi-redis")
@@ -78,7 +80,11 @@ def _list_faiss_indexes() -> list[str]:
     if not os.path.isdir(FAISS_DATA_DIR):
         logger.warning("FAISS data dir missing: %s", FAISS_DATA_DIR)
         return []
-    return sorted(name[: -len(".index")] for name in os.listdir(FAISS_DATA_DIR) if name.endswith(".index"))
+    return sorted(
+        name[: -len(".index")]
+        for name in os.listdir(FAISS_DATA_DIR)
+        if name.endswith(".index")
+    )
 
 
 def _load_faiss(collection: str) -> tuple[Any, list[str]] | None:
@@ -136,7 +142,9 @@ def _reconstruct(index: Any, n: int, dims: int) -> list[list[float]]:
     return vecs
 
 
-async def _fetch_redis_docs(redis, collection: str, doc_ids: list[str]) -> dict[str, dict]:
+async def _fetch_redis_docs(
+    redis, collection: str, doc_ids: list[str]
+) -> dict[str, dict]:
     """Batch-fetch ``rag:{collection}:{id}`` JSON docs from Redis."""
     out: dict[str, dict] = {}
     if redis is None:
@@ -163,7 +171,11 @@ async def migrate_collection(collection: str, dry_run: bool = False) -> dict[str
     """Migrate one FAISS collection into Qdrant wallet_embeddings."""
     loaded = _load_faiss(collection)
     if loaded is None:
-        return {"collection": collection, "status": "skipped", "reason": "no faiss index"}
+        return {
+            "collection": collection,
+            "status": "skipped",
+            "reason": "no faiss index",
+        }
     index, id_list = loaded
     n = min(len(id_list), int(getattr(index, "ntotal", len(id_list))))
     dims = int(getattr(index, "d", 0))
@@ -173,7 +185,11 @@ async def migrate_collection(collection: str, dry_run: bool = False) -> dict[str
 
     vecs = _reconstruct(index, n, dims)
     if not vecs:
-        return {"collection": collection, "status": "failed", "reason": "reconstruct empty"}
+        return {
+            "collection": collection,
+            "status": "failed",
+            "reason": "reconstruct empty",
+        }
     if len(vecs) != n:
         n = len(vecs)
         id_list = id_list[:n]
@@ -190,7 +206,11 @@ async def migrate_collection(collection: str, dry_run: bool = False) -> dict[str
     from app.qdrant_ann import add_many, ensure_collection
 
     if not await ensure_collection(WALLET_COLLECTION, dims):
-        return {"collection": collection, "status": "failed", "reason": "ensure collection"}
+        return {
+            "collection": collection,
+            "status": "failed",
+            "reason": "ensure collection",
+        }
     if n > len(vecs):
         vecs = vecs[:n]
 
@@ -224,7 +244,12 @@ async def migrate_collection(collection: str, dry_run: bool = False) -> dict[str
         if redis:
             await redis.close()
             redis = _redis_client()
-        logger.info("migrate_batch collection=%s inserted=%d/%d", collection, inserted, len(batch_ids))
+        logger.info(
+            "migrate_batch collection=%s inserted=%d/%d",
+            collection,
+            inserted,
+            len(batch_ids),
+        )
 
     if redis:
         from contextlib import suppress
@@ -232,14 +257,26 @@ async def migrate_collection(collection: str, dry_run: bool = False) -> dict[str
         with suppress(Exception):
             await redis.close()
 
-    return {"collection": collection, "status": "done", "vectors": total, "dims": dims, "target": WALLET_COLLECTION}
+    return {
+        "collection": collection,
+        "status": "done",
+        "vectors": total,
+        "dims": dims,
+        "target": WALLET_COLLECTION,
+    }
 
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Migrate FAISS indexes → Qdrant")
-    parser.add_argument("--all", action="store_true", help="migrate every FAISS index, not just wallet collections")
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="migrate every FAISS index, not just wallet collections",
+    )
     parser.add_argument("--dry-run", action="store_true", help="count only, no writes")
-    parser.add_argument("--collections", nargs="*", default=None, help="explicit collection list")
+    parser.add_argument(
+        "--collections", nargs="*", default=None, help="explicit collection list"
+    )
     args = parser.parse_args()
 
     if args.collections:

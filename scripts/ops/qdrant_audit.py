@@ -13,7 +13,7 @@ Usage:
     python scripts/ops/qdrant_audit.py --cleanup
 
     # Custom Qdrant URL:
-    python scripts/ops/qdrant_audit.py --url http://qdrant.example:6333 --cleanup
+    python scripts/ops/qdrant_audit.py --url http://qdrant.example:6334 --cleanup
 
     # CI gate mode (exit 1 if any test_col_* found):
     python scripts/ops/qdrant_audit.py --check
@@ -58,8 +58,8 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--url",
-        default="http://localhost:6333",
-        help="Qdrant base URL (default: http://localhost:6333)",
+        default="http://localhost:6334",
+        help="Qdrant base URL (default: http://localhost:6334)",
     )
     p.add_argument(
         "--audit-only",
@@ -104,7 +104,9 @@ def main() -> int:
     for name in test_like:
         info = fetch_collection_info(args.url, name)
         points = info.get("points_count", "?")
-        vectors_size = info.get("config", {}).get("params", {}).get("vectors", {}).get("size", "?")
+        vectors_size = (
+            info.get("config", {}).get("params", {}).get("vectors", {}).get("size", "?")
+        )
         print(f"  {name}: {points} points, {vectors_size}-dim vectors")
 
     if args.audit_only:

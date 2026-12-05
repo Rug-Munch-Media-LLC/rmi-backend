@@ -15,7 +15,7 @@ Usage:
 
     # Custom endpoints:
     python scripts/ops/rugmaps_seed_wallets.py \
-        --qdrant-url http://localhost:6333 \
+        --qdrant-url http://localhost:6334 \
         --embed-url http://localhost:8001
 
 Env: CLICKHOUSE_HOST/PORT/USER/PASSWORD/DB, QDRANT_URL, INFINITY_URL.

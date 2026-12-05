@@ -158,7 +158,10 @@ async def scan_search(q: str, top_k: int = 10) -> dict[str, Any]:
 
     Example: ``GET /api/v1/rag/v2/scan-search?q=bundled+launch+dev+sold``.
     """
-    from app.integrations.rag_helpers.scan_intel import SCAN_COLLECTION, search_scan_intel
+    from app.integrations.rag_helpers.scan_intel import (
+        SCAN_COLLECTION,
+        search_scan_intel,
+    )
 
     if not q.strip():
         raise HTTPException(status_code=422, detail="q must not be blank")
@@ -180,7 +183,7 @@ async def stats() -> dict[str, Any]:
     import httpx
 
     try:
-        url = "http://rmi-qdrant-v2:6333"
+        url = "http://rmi-qdrant-v2:6334"
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.get(f"{url}/collections")
             r.raise_for_status()
@@ -194,7 +197,10 @@ async def stats() -> dict[str, Any]:
                     result[name] = {
                         "points": data.get("points_count", 0),
                         "vectors": data.get("vectors_count", 0),
-                        "dim": (data.get("config", {}).get("params", {}).get("vectors", {}) or {}).get("size", 0),
+                        "dim": (
+                            data.get("config", {}).get("params", {}).get("vectors", {})
+                            or {}
+                        ).get("size", 0),
                     }
             return {"collections": result, "status": "ok"}
     except Exception as e:

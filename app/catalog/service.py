@@ -64,7 +64,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "password": os.getenv("NEO4J_PASSWORD", ""),
     },
     "qdrant": {
-        "url": resolve_service_url("QDRANT_URL", docker="http://rmi-qdrant:6333", local="http://localhost:6333"),
+        "url": resolve_service_url(
+            "QDRANT_URL", docker="http://rmi-qdrant:6334", local="http://localhost:6334"
+        ),
         "api_key": os.getenv("QDRANT_API_KEY", ""),
     },
     "minio": {
@@ -215,7 +217,9 @@ class CatalogService:
             try:
                 cfg = self.config["qdrant"]
                 headers = {"api-key": cfg["api_key"]} if cfg["api_key"] else {}
-                self._qdrant = httpx.AsyncClient(base_url=cfg["url"], headers=headers, timeout=5.0)
+                self._qdrant = httpx.AsyncClient(
+                    base_url=cfg["url"], headers=headers, timeout=5.0
+                )
                 r = await self._qdrant.get("/collections")
                 if r.status_code == 200:
                     self._health.qdrant = True
@@ -249,7 +253,9 @@ class CatalogService:
                 if cached:
                     return Token.model_validate_json(cached)
             except Exception as e:
-                record_silent_failure("catalog", "token_cache_get", e, fallback="cache_miss")
+                record_silent_failure(
+                    "catalog", "token_cache_get", e, fallback="cache_miss"
+                )
         if not self._health.postgres:
             return None
         try:
@@ -322,7 +328,9 @@ class CatalogService:
             # Invalidate cache
             if self._health.redis:
                 with contextlib.suppress(Exception):
-                    await self._redis.delete(f"catalog:token:{token.chain.value}:{token.address}")
+                    await self._redis.delete(
+                        f"catalog:token:{token.chain.value}:{token.address}"
+                    )
             return True
         except Exception as e:
             log.warning("token_save_fail: %s", e)
@@ -417,7 +425,9 @@ class CatalogService:
                 return []
             # Step 2: Postgres - find tokens deployed by those wallets
             async with self._pg_pool.acquire() as conn:
-                query = "SELECT * FROM tokens WHERE deployer_wallet_id = ANY($1::text[]) "
+                query = (
+                    "SELECT * FROM tokens WHERE deployer_wallet_id = ANY($1::text[]) "
+                )
                 params: list[Any] = [wallets]
                 if chain:
                     query += "AND chain=$2 "
@@ -461,7 +471,9 @@ class CatalogService:
                 if r:
                     deployer_reputation = r["rep"]
             except Exception as e:
-                record_silent_failure("catalog", "risk_neo4j", e, fallback="default_reputation")
+                record_silent_failure(
+                    "catalog", "risk_neo4j", e, fallback="default_reputation"
+                )
 
         token_score = token.risk_score if token and token.risk_score is not None else 50
         if deployer_reputation is not None:
@@ -491,7 +503,9 @@ class CatalogService:
         return result
 
     # ── Recipe 5: resolve_entity (Neo4j Cypher) ─────────────────────
-    async def resolve_entity(self, wallet_id: str, max_chains: int = 5) -> dict[str, Any]:
+    async def resolve_entity(
+        self, wallet_id: str, max_chains: int = 5
+    ) -> dict[str, Any]:
         """Cross-chain entity resolution via Neo4j.
 
         Uses the SAME_AS / FUNDED_BY_SAME / CLONE_OF / BEHAVIORAL_MATCH
@@ -526,7 +540,9 @@ class CatalogService:
                 ).single()
             if not result:
                 return {"entity_id": None, "wallets": [], "note": "no edges"}
-            wallets = [w for w in (result["cross_chain_wallets"] or []) if w.get("wallet_id")]
+            wallets = [
+                w for w in (result["cross_chain_wallets"] or []) if w.get("wallet_id")
+            ]
             return {
                 "entity_id": result["entity_id"],
                 "wallets": wallets,
@@ -537,14 +553,18 @@ class CatalogService:
             return {"entity_id": None, "wallets": [], "error": str(e)}
 
     # ── RAG bridge: wire app/rag/engine.py into the catalog ─────────
-    async def rag_search(self, query: str, collection: str = "scam_intel", top_k: int = 5) -> list[dict[str, Any]]:
+    async def rag_search(
+        self, query: str, collection: str = "scam_intel", top_k: int = 5
+    ) -> list[dict[str, Any]]:
         """Search the RAG system. Returns raw hits (catalog-agnostic).
 
         Use this when you want RAG results as raw search hits.
         Use get_token_risk / etc. when you want catalog-typed results.
         """
         try:
-            return await rugbrain_search(query=query, collections=[collection], limit=top_k)
+            return await rugbrain_search(
+                query=query, collections=[collection], limit=top_k
+            )
         except Exception as e:
             log.warning("rag_search_fail: %s", e)
             return []
@@ -575,7 +595,9 @@ class CatalogService:
             log.warning("rag_ingest_fail: %s", e)
             return {"status": "failed", "error": str(e)}
 
-    async def attach_rag_to_token(self, chain: Chain, address: str, qdrant_point_id: str) -> bool:
+    async def attach_rag_to_token(
+        self, chain: Chain, address: str, qdrant_point_id: str
+    ) -> bool:
         """Link an existing Qdrant point to a Token row as rag_embedding_id."""
         token = await self.get_token(chain, address)
         if not token:
@@ -593,15 +615,23 @@ class CatalogService:
         if self._health.postgres:
             try:
                 async with self._pg_pool.acquire() as conn:
-                    out["tokens"] = await conn.fetchval("SELECT COUNT(*) FROM tokens") or 0
-                    out["alerts"] = await conn.fetchval("SELECT COUNT(*) FROM alerts") or 0
+                    out["tokens"] = (
+                        await conn.fetchval("SELECT COUNT(*) FROM tokens") or 0
+                    )
+                    out["alerts"] = (
+                        await conn.fetchval("SELECT COUNT(*) FROM alerts") or 0
+                    )
             except Exception as e:
                 out["postgres_error"] = str(e)
         if self._health.neo4j:
             try:
                 async with self._neo_driver.session() as s:
-                    wallets = await (await s.run("MATCH (w:Wallet) RETURN COUNT(w) AS c")).single()
-                    deployers = await (await s.run("MATCH (d:Deployer) RETURN COUNT(d) AS c")).single()
+                    wallets = await (
+                        await s.run("MATCH (w:Wallet) RETURN COUNT(w) AS c")
+                    ).single()
+                    deployers = await (
+                        await s.run("MATCH (d:Deployer) RETURN COUNT(d) AS c")
+                    ).single()
                     out["wallets"] = wallets["c"] or 0
                     out["deployers"] = deployers["c"] or 0
             except Exception as e:
@@ -611,7 +641,8 @@ class CatalogService:
                 cols = await self._qdrant.get("/collections")
                 if cols.status_code == 200:
                     out["qdrant_collections"] = [
-                        c["name"] for c in cols.json().get("result", {}).get("collections", [])
+                        c["name"]
+                        for c in cols.json().get("result", {}).get("collections", [])
                     ]
             except Exception as e:
                 out["qdrant_error"] = str(e)

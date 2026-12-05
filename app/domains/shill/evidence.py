@@ -37,15 +37,17 @@ logger = get_logger("shill_evidence")
 
 #: Canonical Qdrant URL + physical collection for shill/screenshot evidence.
 #: 2026-09-01: the old default ``http://127.0.0.1:6334`` is unreachable inside
-#: the serving container (real Qdrant resolves as ``rmi-qdrant-v2:6333``) and
+#: the serving container (real Qdrant resolves as ``rmi-qdrant-v2:6334``) and
 #: the legacy ``RMI_QDRANT_URL`` env was never set in production, so the
 #: evidence Qdrant upsert silently no-op'd. Resolve against the fleet canonical
 #: ``QDRANT_URL`` chain (same as ``app.integrations.rugbrain_client``) and keep
 #: ``RMI_QDRANT_URL`` as a legacy override. The port is 6333, not 6334.
 _QDRANT_URL = os.getenv("RMI_QDRANT_URL") or os.getenv(
-    "QDRANT_URL", os.getenv("QDRANT_FALLBACK", "http://rmi-qdrant-v2:6333")
+    "QDRANT_URL", os.getenv("QDRANT_FALLBACK", "http://rmi-qdrant-v2:6334")
 ).rstrip("/")
-_SHILL_EVIDENCE_COLLECTION = os.getenv("RMI_SHILL_EVIDENCE_COLLECTION", "threat_intel_v2")
+_SHILL_EVIDENCE_COLLECTION = os.getenv(
+    "RMI_SHILL_EVIDENCE_COLLECTION", "threat_intel_v2"
+)
 #: Max OCR text chars persisted per evidence row (bounded payload).
 _SHILL_OCR_MAX_CHARS = 1200
 
@@ -69,7 +71,12 @@ def _resolve_db_path() -> Path | None:
         try:
             conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=3)
             try:
-                names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                names = {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
             finally:
                 conn.close()
             if "shill_evidence" in names:
@@ -165,7 +172,9 @@ async def _embed_text(text: str) -> list[float] | None:
     return None
 
 
-def _db_insert(token: str, chain: str, account: str, x_url: str, image_path: str, ocr: str) -> bool:
+def _db_insert(
+    token: str, chain: str, account: str, x_url: str, image_path: str, ocr: str
+) -> bool:
     """Best-effort mirror into the bot's ``shill_evidence`` table (fail-open)."""
     path = _resolve_db_path()
     if path is None:
@@ -218,7 +227,9 @@ async def write_evidence(record: dict[str, Any]) -> bool:
         return bool(db_saved)
 
     try:
-        content = (f"Source: {account or 'unknown'}\nToken: {token}\nChain: {chain}\nURL: {x_url}\nOCR: {ocr}").strip()
+        content = (
+            f"Source: {account or 'unknown'}\nToken: {token}\nChain: {chain}\nURL: {x_url}\nOCR: {ocr}"
+        ).strip()
         digest = hashlib.sha256(f"{token}:{x_url}:{account}".encode()).hexdigest()
         point_id = uuid.UUID(int=int(digest, 16) % (2**96), version=4)
         vector = await _embed_text(content)
@@ -238,11 +249,19 @@ async def write_evidence(record: dict[str, Any]) -> bool:
                 resp = await client.put(
                     f"{_QDRANT_URL}/collections/{_SHILL_EVIDENCE_COLLECTION}/points",
                     params={"wait": True},
-                    json={"points": [{"id": str(point_id), "vector": vector, "payload": payload}]},
+                    json={
+                        "points": [
+                            {"id": str(point_id), "vector": vector, "payload": payload}
+                        ]
+                    },
                 )
             if resp.status_code in (200, 202):
                 return True
-            logger.debug("shill_evidence:qdrant_status=%d body=%s", resp.status_code, resp.text[:160])
+            logger.debug(
+                "shill_evidence:qdrant_status=%d body=%s",
+                resp.status_code,
+                resp.text[:160],
+            )
     except Exception as exc:  # fail-open by contract
         logger.debug("shill_evidence:qdrant_failed err=%s", str(exc)[:160])
     return bool(db_saved)
@@ -270,14 +289,20 @@ async def search_evidence(query: str, *, limit: int = 10) -> list[dict[str, Any]
                 json={
                     "vector": vector,
                     "with_payload": True,
-                    "filter": {"must": [{"key": "kind", "match": {"value": "shill_evidence"}}]},
+                    "filter": {
+                        "must": [{"key": "kind", "match": {"value": "shill_evidence"}}]
+                    },
                 },
             )
         if resp.status_code != 200:
             logger.debug("shill_evidence:search_http=%d", resp.status_code)
             return []
         data = resp.json() or {}
-        return [h.get("payload") or {} for h in data.get("result", []) if isinstance(h, dict)]
+        return [
+            h.get("payload") or {}
+            for h in data.get("result", [])
+            if isinstance(h, dict)
+        ]
     except (httpx.HTTPError, httpx.TimeoutException, ValueError) as exc:
         logger.debug("shill_evidence:search_failed err=%s", str(exc)[:120])
         return []

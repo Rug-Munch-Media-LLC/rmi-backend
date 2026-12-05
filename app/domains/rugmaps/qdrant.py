@@ -34,9 +34,9 @@ logger = get_logger(__name__)
 
 # Resolved via app.config (env var wins; Docker name inside the network;
 # host-mapped localhost on host-side systemd runs).
-QDRANT_URL = resolve_service_url("QDRANT_URL", docker="http://rmi-qdrant:6333", local="http://localhost:6333").rstrip(
-    "/"
-)
+QDRANT_URL = resolve_service_url(
+    "QDRANT_URL", docker="http://rmi-qdrant:6334", local="http://localhost:6334"
+).rstrip("/")
 
 # RugMaps Phase 0 collections: name -> dense vector dimension.
 COLLECTIONS: dict[str, int] = {
@@ -76,7 +76,9 @@ class RugMapsQdrant:
             try:
                 exists = await self.client.collection_exists(name)
             except Exception as e:
-                logger.warning("rugmaps_qdrant_exists_error collection=%s err=%s", name, e)
+                logger.warning(
+                    "rugmaps_qdrant_exists_error collection=%s err=%s", name, e
+                )
                 results[name] = False
                 continue
             if exists:
@@ -106,7 +108,9 @@ class RugMapsQdrant:
                 )
                 results[name] = True
             except Exception as e:
-                logger.warning("rugmaps_qdrant_create_error collection=%s err=%s", name, e)
+                logger.warning(
+                    "rugmaps_qdrant_create_error collection=%s err=%s", name, e
+                )
                 results[name] = False
         return results
 
@@ -131,7 +135,9 @@ class RugMapsQdrant:
             try:
                 info = await self.client.get_collection(name)
             except Exception as e:
-                logger.warning("rugmaps_qdrant_info_error collection=%s err=%s", name, e)
+                logger.warning(
+                    "rugmaps_qdrant_info_error collection=%s err=%s", name, e
+                )
                 rows.append({"collection": name, "exists": False, "error": str(e)})
                 continue
             if info is None:
@@ -141,11 +147,19 @@ class RugMapsQdrant:
             try:
                 config = info.config
                 vectors = config.params.vectors
-                dense = vectors.get(DENSE_VECTOR_NAME) if isinstance(vectors, dict) else None
+                dense = (
+                    vectors.get(DENSE_VECTOR_NAME)
+                    if isinstance(vectors, dict)
+                    else None
+                )
                 dim = dense.size if dense is not None else None
                 distance = str(dense.distance) if dense is not None else "?"
-            except Exception as e:  # pragma: no cover - defensive against API shape drift
-                logger.warning("rugmaps_qdrant_info_parse_error collection=%s err=%s", name, e)
+            except (
+                Exception
+            ) as e:  # pragma: no cover - defensive against API shape drift
+                logger.warning(
+                    "rugmaps_qdrant_info_parse_error collection=%s err=%s", name, e
+                )
                 rows.append({"collection": name, "exists": True, "error": str(e)})
                 continue
             rows.append(

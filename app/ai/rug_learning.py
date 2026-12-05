@@ -7,7 +7,7 @@ for similar historical rugs so predictions reference real confirmed outcomes.
 
 Lanes (mirrors app/integrations/rugbrain_client.py):
   - Embed: DeepInfra Qwen3-Embedding-4B (2560-dim, matches Qdrant corpus)
-  - Store/search: Qdrant direct (rmi-qdrant-v2:6333) — the rugbrain HTTP API
+  - Store/search: Qdrant direct (rmi-qdrant-v2:6334) — the rugbrain HTTP API
     binds host-loopback and is unreachable from the backend container.
   - Ingest fallback: rugbrain ``POST /api/v1/ingest`` (collection=rug_patterns)
 
@@ -100,11 +100,16 @@ def build_fingerprint(scan_result: dict[str, Any]) -> str:
     # ── Holder distribution ──
     ho = scan.get("holder_overlap")
     if isinstance(ho, dict):
-        add("holder_overlap_pct", _num(ho.get("overlap_pct") or ho.get("overlap_ratio")))
+        add(
+            "holder_overlap_pct", _num(ho.get("overlap_pct") or ho.get("overlap_ratio"))
+        )
         add("holder_clusters", _num(ho.get("cluster_count")))
     wm = scan.get("wallet_metrics")
     if isinstance(wm, dict):
-        add("top10_concentration", _num(wm.get("top10_pct") or wm.get("top10_concentration")))
+        add(
+            "top10_concentration",
+            _num(wm.get("top10_pct") or wm.get("top10_concentration")),
+        )
         add("holders", _num(wm.get("holders")))
 
     # ── Bundle pattern ──
@@ -141,12 +146,16 @@ def build_fingerprint(scan_result: dict[str, Any]) -> str:
 
 
 def _qdrant_base() -> str:
-    return os.getenv("QDRANT_URL", os.getenv("QDRANT_FALLBACK", "http://rmi-qdrant-v2:6333")).rstrip("/")
+    return os.getenv(
+        "QDRANT_URL", os.getenv("QDRANT_FALLBACK", "http://rmi-qdrant-v2:6334")
+    ).rstrip("/")
 
 
 def _point_id(chain: str, address: str) -> str:
     """Deterministic UUID so re-learning the same token is an idempotent upsert."""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"rug_patterns:{chain}:{address.lower()}"))
+    return str(
+        uuid.uuid5(uuid.NAMESPACE_URL, f"rug_patterns:{chain}:{address.lower()}")
+    )
 
 
 async def _ensure_collection() -> bool:
@@ -154,7 +163,9 @@ async def _ensure_collection() -> bool:
     body = {"vectors": {"size": EMBED_DIM, "distance": "Cosine"}}
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.put(f"{_qdrant_base()}/collections/{RUG_PATTERNS_COLLECTION}", json=body)
+            r = await client.put(
+                f"{_qdrant_base()}/collections/{RUG_PATTERNS_COLLECTION}", json=body
+            )
         return r.status_code in (200, 409)
     except (httpx.HTTPError, OSError, TimeoutError) as e:
         log.warning("rug_patterns_collection_ensure_failed err=%s", e)
@@ -186,7 +197,9 @@ async def record_confirmed_rug(
     """
     fingerprint = build_fingerprint(scan_result)
     if fingerprint == "no_behavioral_data":
-        log.warning("rug_learn_skipped_no_data chain=%s address=%s", chain, address[:16])
+        log.warning(
+            "rug_learn_skipped_no_data chain=%s address=%s", chain, address[:16]
+        )
         return False
 
     vector = await _embed(fingerprint)
@@ -241,12 +254,26 @@ async def record_confirmed_rug(
             )
         ok = r.status_code == 200
         if ok:
-            log.info("rug_pattern_embedded chain=%s address=%s rug_type=%s", chain, address[:16], rug_type)
+            log.info(
+                "rug_pattern_embedded chain=%s address=%s rug_type=%s",
+                chain,
+                address[:16],
+                rug_type,
+            )
         else:
-            log.warning("rug_pattern_upsert_failed status=%s body=%s", r.status_code, r.text[:200])
+            log.warning(
+                "rug_pattern_upsert_failed status=%s body=%s",
+                r.status_code,
+                r.text[:200],
+            )
         return ok
     except (httpx.HTTPError, OSError, TimeoutError) as e:
-        log.warning("rug_pattern_upsert_error chain=%s address=%s err=%s", chain, address[:16], e)
+        log.warning(
+            "rug_pattern_upsert_error chain=%s address=%s err=%s",
+            chain,
+            address[:16],
+            e,
+        )
         return False
 
 
@@ -328,7 +355,10 @@ async def find_similar_rugs(
         meta = pl.get("metadata") or {}
         meta_addr = str(meta.get("address") or "")
         # Skip the token itself (it may already be recorded as a rug)
-        if meta_addr.lower() == address.lower() and str(meta.get("chain") or "") == chain:
+        if (
+            meta_addr.lower() == address.lower()
+            and str(meta.get("chain") or "") == chain
+        ):
             continue
         scan_data = meta.get("scan_data") or {}
         out.append(
@@ -356,7 +386,9 @@ def _what_happened(rug_type: Any, scan_data: dict[str, Any]) -> str:
         "dev_exit": "Deployer sold their entire position and abandoned the project",
         "dev_abandoned": "Developer abandoned the project; trading activity died",
     }
-    base = descriptions.get(str(rug_type or "").lower(), "Token exhibited confirmed rug behavior")
+    base = descriptions.get(
+        str(rug_type or "").lower(), "Token exhibited confirmed rug behavior"
+    )
     age = _num(scan_data.get("age_hours"))
     if age is not None:
         base += f" (token was {age:.0f}h old at last scan)"
@@ -394,13 +426,19 @@ def _key_facts(scan: dict[str, Any]) -> dict[str, Any]:
         "age_hours": _num(scan.get("age_hours")),
         "safety_score": _num(scan.get("safety_score")),
         "bundle_score": _num(ba.get("score") if isinstance(ba, dict) else None),
-        "holder_overlap_pct": _num(ho.get("overlap_pct") if isinstance(ho, dict) else None),
-        "top10_concentration": _num(wm.get("top10_pct") if isinstance(wm, dict) else None),
+        "holder_overlap_pct": _num(
+            ho.get("overlap_pct") if isinstance(ho, dict) else None
+        ),
+        "top10_concentration": _num(
+            wm.get("top10_pct") if isinstance(wm, dict) else None
+        ),
         "deployer_risk": _num(dev.get("risk_score") if isinstance(dev, dict) else None),
     }
 
 
-def _key_pattern_matches(current: dict[str, Any], historical: dict[str, Any]) -> list[str]:
+def _key_pattern_matches(
+    current: dict[str, Any], historical: dict[str, Any]
+) -> list[str]:
     """Name the behavioral dimensions the two scans share (within tolerance)."""
     a = _key_facts(current)
     b = _key_facts(historical)
@@ -478,7 +516,13 @@ async def _current_market(address: str) -> dict[str, Any] | None:
         pairs = r.json().get("pairs") or []
         # Prefer the pair whose base token IS this token
         pair = next(
-            (p for p in pairs if (p.get("baseToken") or {}).get("address", "").lower() == address.lower()), None
+            (
+                p
+                for p in pairs
+                if (p.get("baseToken") or {}).get("address", "").lower()
+                == address.lower()
+            ),
+            None,
         )
         pair = pair or (pairs[0] if pairs else None)
         if not pair:
@@ -523,13 +567,17 @@ async def check_rug_confirmed(chain: str, address: str) -> dict[str, Any] | None
         drop = max(1 - (cur_price / scan_price), 0.0)
         if drop >= PRICE_CRASH_PCT:
             rug_type = "price_crash"
-            evidence.append(f"price {scan_price:.4g} -> {cur_price:.4g} (-{drop * 100:.0f}%)")
+            evidence.append(
+                f"price {scan_price:.4g} -> {cur_price:.4g} (-{drop * 100:.0f}%)"
+            )
 
     if scan_liq and cur_liq is not None:
         liq_drop = 1 - (cur_liq / scan_liq) if scan_liq > 0 else 0.0
         if liq_drop >= LIQUIDITY_REMOVED_PCT:
             rug_type = rug_type or "liquidity_pulled"
-            evidence.append(f"liquidity ${scan_liq:.0f} -> ${cur_liq:.0f} (-{liq_drop * 100:.0f}%)")
+            evidence.append(
+                f"liquidity ${scan_liq:.0f} -> ${cur_liq:.0f} (-{liq_drop * 100:.0f}%)"
+            )
 
     # Dev sold all — from stored dev reputation data (no extra API call)
     dev = scan.get("dev_reputation") or {}
