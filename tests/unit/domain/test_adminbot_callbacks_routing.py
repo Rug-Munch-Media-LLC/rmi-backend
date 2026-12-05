@@ -64,6 +64,7 @@ class _FakeQuery:
         self.from_user = _FakeUser(user_id)
         self.message = Mock()
         self.edits: list[str] = []
+        self.markups: list[object] = []
         self.answered = False
 
     async def answer(self) -> None:
@@ -71,6 +72,7 @@ class _FakeQuery:
 
     async def edit_message_text(self, text: str, **kwargs) -> None:
         self.edits.append(text)
+        self.markups.append(kwargs.get("reply_markup"))
 
 
 class _FakeUpdate:
@@ -173,7 +175,9 @@ def admin_mocks():
     install(admin_ops, "docker_logs", ret=_ok())
     install(admin_ops, "rag_stats", ret=_ok(output='{"key": 1}'))
     install(admin_ops, "news_feed", ret=_ok(output="[]"))
-    install(admin_ops, "scan_stats", ret=_ok(output='{"metrics": {}, "sufficiency": {}}'))
+    install(
+        admin_ops, "scan_stats", ret=_ok(output='{"metrics": {}, "sufficiency": {}}')
+    )
     install(admin_ops, "indexer_status", ret=_ok())
     _p = patch.object(admin_ops, "RMI_REPOS", ["rmi-backend"])
     _p.start()
@@ -212,7 +216,12 @@ def admin_mocks():
     install(admin_bot, "bot_stats", ret=_ok(), async_=True)
     install(admin_bot, "format_bot_stats", ret="FORMAT:bot_stats")
     install(admin_bot, "bot_users", ret={"output": "users", "error": ""})
-    install(admin_bot, "bot_broadcasts", ret={"output": "broadcasts", "error": ""}, async_=True)
+    install(
+        admin_bot,
+        "bot_broadcasts",
+        ret={"output": "broadcasts", "error": ""},
+        async_=True,
+    )
     install(admin_bot, "bot_toggle", ret=_ok(), async_=True)
     install(admin_bot, "bot_toggle_chat", ret=_ok(), async_=True)
 
@@ -358,7 +367,9 @@ ROUTING_CASES = [
 ]
 
 
-@pytest.mark.parametrize(("data", "expected", "marker"), ROUTING_CASES, ids=[c[0] for c in ROUTING_CASES])
+@pytest.mark.parametrize(
+    ("data", "expected", "marker"), ROUTING_CASES, ids=[c[0] for c in ROUTING_CASES]
+)
 async def test_handle_callback_routes_each_prefix(
     admin_mocks, data: str, expected: str | None, marker: str | None
 ) -> None:
@@ -367,9 +378,13 @@ async def test_handle_callback_routes_each_prefix(
     assert query.edits, f"{data}: expected at least one edit_message_text"
     if expected is not None:
         mock = admin_mocks[expected]
-        assert mock.called, f"{data}: expected {expected} to be called; edits={query.edits!r}"
+        assert mock.called, (
+            f"{data}: expected {expected} to be called; edits={query.edits!r}"
+        )
     if marker is not None:
-        assert any(marker in edit for edit in query.edits), f"{data}: expected edit containing {marker!r}"
+        assert any(marker in edit for edit in query.edits), (
+            f"{data}: expected edit containing {marker!r}"
+        )
 
 
 # ── Argument-level routing checks ────────────────────────────────────
@@ -387,17 +402,23 @@ async def test_top_mem_uses_mem_sort(admin_mocks) -> None:
 
 async def test_restart_confirm_audits(admin_mocks) -> None:
     await _run("restart_confirm_rmi-backend")
-    admin_mocks["audit.log_action"].assert_called_with("service.restart", "rmi-backend", OWNER_ID)
+    admin_mocks["audit.log_action"].assert_called_with(
+        "service.restart", "rmi-backend", OWNER_ID
+    )
 
 
 async def test_dprune_run_audits(admin_mocks) -> None:
     await _run("dprune_run")
-    admin_mocks["audit.log_action"].assert_called_with("docker.prune", "system prune -af --volumes", OWNER_ID)
+    admin_mocks["audit.log_action"].assert_called_with(
+        "docker.prune", "system prune -af --volumes", OWNER_ID
+    )
 
 
 async def test_svc_confirm_audits_and_controls(admin_mocks) -> None:
     await _run("svc_stop_confirm_rmi-backend")
-    admin_mocks["audit.log_action"].assert_called_with("service.stop", "rmi-backend", OWNER_ID)
+    admin_mocks["audit.log_action"].assert_called_with(
+        "service.stop", "rmi-backend", OWNER_ID
+    )
     admin_mocks["server.service_control"].assert_called_with("rmi-backend", "stop")
 
 
@@ -409,7 +430,9 @@ async def test_deploy_confirm2_deploys(admin_mocks) -> None:
 
 async def test_reboot_confirm2_schedules_with_delay(admin_mocks) -> None:
     await _run("reboot_confirm2_60")
-    admin_mocks["audit.log_action"].assert_called_with("system.reboot", "delay=60s", OWNER_ID)
+    admin_mocks["audit.log_action"].assert_called_with(
+        "system.reboot", "delay=60s", OWNER_ID
+    )
     admin_mocks["server.schedule_reboot"].assert_called_with(delay_seconds=60)
 
 
@@ -486,16 +509,23 @@ async def test_oc_confirm_expired(admin_mocks) -> None:
 # ── Ordering / shadowing regressions (must stay dead or exact-first) ─
 
 
-async def test_svc_list_is_shadowed_by_generic_svc(admin_mocks) -> None:
-    """'svc_list' hits the generic svc_* branch (len(parts)<3 → no-op).
+async def test_svc_list_precedes_the_generic_svc_branch(admin_mocks) -> None:
+    """'svc_list' hits its EXACT branch before the generic svc_* one.
 
-    The exact `svc_list` branch is dead in the original chain — the split
-    must keep it dead (do NOT reorder svc branches before the generic one).
+    The exact branch was dead until 2026-10-16 (the generic branch parsed it as
+    action="list", svc="" and silently no-opped), and the ordering is the fix:
+    reordering svc_list BELOW startswith("svc_") makes the button dead again.
     """
     query = await _run("svc_list")
-    assert query.edits == [], "svc_list must stay a silent no-op (shadowed by generic svc_*)"
+    assert query.edits, "svc_list must answer — the exact branch precedes svc_*"
+    assert "Listing services" in query.edits[0]
+    assert query.edits[-1] == "FORMAT:services"
+    admin_mocks["server.services_report"].assert_called_once_with(filter_str="")
     admin_mocks["ops.service_control"].assert_not_called()
-    admin_mocks["server.services_report"].assert_not_called()
+    # The button must remain LIVE after the refresh: the original 2026-10-16 bug
+    # was a dead svc_list button, and a reply that drops its own refresh keyboard
+    # reproduces it one tap later.
+    assert query.markups[-1] is not None, "svc_list reply must carry a refresh keyboard"
 
 
 async def test_git_menu_hits_exact_not_git_star(admin_mocks) -> None:
@@ -549,6 +579,7 @@ async def test_deny_attempt_alerts_owner() -> None:
     deny.assert_awaited_once()
     _, kwargs = deny.call_args
     assert kwargs["surface"] == "cb:main"
+
 
 async def test_unknown_data_is_silent(admin_mocks) -> None:
     query = await _run("zzz_unknown")
