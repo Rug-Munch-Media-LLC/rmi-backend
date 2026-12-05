@@ -35,8 +35,21 @@ AUTHED="${HOST/https:\/\//https://oauth2:${TOKEN}@}"
 git config --global "url.${AUTHED}/.insteadOf" "${HOST}/"
 echo "insteadOf rewrite installed for ${HOST}/ (token from the job, not the repo)"
 
-if ! git ls-remote "${HOST}/${DEP_REPO}" HEAD >/dev/null 2>&1; then
+# Diagnostics land in the job summary: Forgejo 17 returns 404 for the log API and
+# stores no step output rows, so the only readable channel from CI is
+# $GITHUB_STEP_SUMMARY (action_task_step_summary in the DB).
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
+{
+	echo "## private-deps probe"
+	echo "- token_len=${#TOKEN}"
+	echo "- host=${HOST}"
+	echo "- dns=$(getent hosts "${HOST#https://}" | head -1 || echo 'no A record')"
+} >>"$SUMMARY" 2>&1
+
+if ! OUT=$(git ls-remote "${HOST}/${DEP_REPO}" HEAD 2>&1); then
+	echo "- git ls-remote FAILED: ${OUT}" >>"$SUMMARY" 2>&1 || true
 	echo "::error::the job token cannot read ${HOST}/${DEP_REPO} — grant the token read access to that repository"
 	exit 1
 fi
+echo "- git ls-remote OK: ${OUT}" >>"$SUMMARY" 2>&1 || true
 echo "job token can read ${DEP_REPO}; pinned sha will resolve without a prompt"
