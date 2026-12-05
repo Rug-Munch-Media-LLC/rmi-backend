@@ -18,8 +18,14 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("ADMIN_BOT_TOKEN", "test:token")
-os.environ.setdefault("ADMIN_CHAT_ID", "7075336557")
+# Hard assignment, not setdefault: the owner list must be THIS test's owner
+# on every host. adminbot/config.py falls through to a gopass secret when the
+# env var is absent, so a runner without gopass silently resolved an EMPTY
+# owner list, the dispatcher dropped every callback, and the routing table
+# failed with "expected at least one edit" (measured in CI 2026-12-05).
+os.environ["ADMIN_BOT_TOKEN"] = "test:token"
+os.environ["ADMIN_CHAT_ID"] = "7075336557"
+os.environ["TELEGRAM_ALLOWED_USERS"] = "7075336557"
 
 from unittest.mock import AsyncMock, Mock, patch
 
