@@ -19,6 +19,8 @@ from app.trending.entity_meta import fetch_entities
 from app.trending.parquet_source import fetch_parquet_rows
 from app.trending.pumpfun import fetch_pumpfun
 from app.trending.quotes import is_wrapped_native
+from app.trending.socials import apply_socials
+from app.trending.socials_source import fetch_socials
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -28,11 +30,13 @@ logger = get_logger("trending.service")
 CANDIDATE_MULTIPLIER = 12
 
 
-async def _optional(name: str, fn: Callable[..., Any], *args: Any, default: Any, degraded: list[str]) -> Any:
+async def _optional(
+    name: str, fn: Callable[..., Any], *args: Any, default: Any, degraded: list[str]
+) -> Any:
     """Run one source in a thread; record and swallow any failure."""
     try:
         return await asyncio.to_thread(fn, *args)
-    except Exception as exc:  # fail-open by design
+    except Exception as exc:  # noqa: BLE001 - fail-open by design
         logger.warning("%s source failed: %s", name, exc)
         degraded.append(name)
         return default
@@ -42,7 +46,11 @@ def _sol_price(rows: list[dict[str, Any]]) -> float | None:
     """Latest indexed wSOL price, used to convert SOL market caps."""
     for row in rows:
         token = str(row.get("token"))
-        if row.get("chain") == "solana" and is_wrapped_native("solana", token) and row.get("last_px"):
+        if (
+            row.get("chain") == "solana"
+            and is_wrapped_native("solana", token)
+            and row.get("last_px")
+        ):
             return float(row["last_px"])
     return None
 
@@ -52,14 +60,33 @@ async def _load_sources(
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """Fetch candidates, then the metadata sources that depend on them."""
     rows = await _optional(
-        "dex_events", fetch_dex_rows, chain, hours, limit * CANDIDATE_MULTIPLIER, default=[], degraded=degraded
+        "dex_events",
+        fetch_dex_rows,
+        chain,
+        hours,
+        limit * CANDIDATE_MULTIPLIER,
+        default=[],
+        degraded=degraded,
     )
     sol_mints = [r["token"] for r in rows if r.get("chain") == "solana"]
-    pumpfun = await _optional("pumpfun", fetch_pumpfun, sol_mints, default={}, degraded=degraded)
-    entities = await _optional(
-        "entity_labels", fetch_entities, [r["token"] for r in rows], default={}, degraded=degraded
+    pumpfun = await _optional(
+        "pumpfun", fetch_pumpfun, sol_mints, default={}, degraded=degraded
     )
-    return rows, pumpfun, entities
+    entities = await _optional(
+        "entity_labels",
+        fetch_entities,
+        [r["token"] for r in rows],
+        default={},
+        degraded=degraded,
+    )
+    socials = await _optional(
+        "token_socials",
+        fetch_socials,
+        [(r["chain"], r["token"]) for r in rows],
+        default={},
+        degraded=degraded,
+    )
+    return rows, pumpfun, entities, socials
 
 
 def _finalize(items: dict[str, dict[str, Any]], limit: int) -> list[dict[str, Any]]:
@@ -67,7 +94,9 @@ def _finalize(items: dict[str, dict[str, Any]], limit: int) -> list[dict[str, An
     ordered = sorted(items.values(), key=lambda i: i["score"], reverse=True)[:limit]
     for item in ordered:
         # L1-only peek: a cached icon is free, a miss keeps the branded fallback.
-        item["icon_url"] = peek_icon_url(item["chain"], item["token"]) or item["icon_url"]
+        item["icon_url"] = (
+            peek_icon_url(item["chain"], item["token"]) or item["icon_url"]
+        )
         item.pop("age_hours", None)
     return ordered
 
@@ -75,9 +104,14 @@ def _finalize(items: dict[str, dict[str, Any]], limit: int) -> list[dict[str, An
 async def build_trending(chain: str, hours: int, limit: int) -> dict[str, Any]:
     """Build the trending payload. Never raises for source failures."""
     degraded: list[str] = []
-    rows, pumpfun, entities = await _load_sources(chain, hours, limit, degraded)
+    rows, pumpfun, entities, socials = await _load_sources(
+        chain, hours, limit, degraded
+    )
     items = build_items(rows, entities, pumpfun, _sol_price(rows), hours)
-    extra = await _optional("parquet", fetch_parquet_rows, default=[], degraded=degraded)
+    apply_socials(items, socials)
+    extra = await _optional(
+        "parquet", fetch_parquet_rows, default=[], degraded=degraded
+    )
     if extra:
         merge_parquet(items, extra)
     ordered = _finalize(items, limit)

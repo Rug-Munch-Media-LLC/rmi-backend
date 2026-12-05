@@ -7,10 +7,10 @@ ever filled with a placeholder or an inferred guess.
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 — Pydantic resolves at runtime
+from datetime import datetime  # Pydantic resolves the field at runtime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class TrendingItem(BaseModel):
@@ -38,8 +38,24 @@ class TrendingItem(BaseModel):
         max_length=2048,
         description="Validated https icon, or our branded fallback URL. Never empty.",
     )
+    icon_source: str = Field(
+        "fallback", max_length=40, description="dexscreener or fallback"
+    )
+    website: str | None = Field(None, max_length=2048)
+    twitter: str | None = Field(None, max_length=2048)
+    telegram: str | None = Field(None, max_length=2048)
     last_event_at: datetime | None = None
     null_reasons: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _nulls_explained(self) -> TrendingItem:
+        """Contract: a null field carries a reason, on every construction path.
+        Socials are absent until enriched, so they explain themselves here.
+        """
+        for field in ("website", "twitter", "telegram"):
+            if getattr(self, field) is None and field not in self.null_reasons:
+                self.null_reasons[field] = "socials_not_indexed"
+        return self
 
 
 class TrendingResponse(BaseModel):
