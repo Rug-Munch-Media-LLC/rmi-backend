@@ -125,6 +125,12 @@ jobs:
         uv python install ${{ env.PYTHON_VERSION }}
         uv venv --python ${{ env.PYTHON_VERSION }} .venv
 
+    - name: Cross-repo token present
+      if: ${{ secrets.CI_GIT_TOKEN != '' }}
+      run: echo "cross-repo read token delivered to this run"
+    - name: Cross-repo token EMPTY
+      if: ${{ secrets.CI_GIT_TOKEN == '' }}
+      run: echo "::warning::no cross-repo token in this run — only the repo job token is available"
     - name: Resolve private pinned dependency
       if: needs.changes.outputs.docs_only != 'true'
       env:

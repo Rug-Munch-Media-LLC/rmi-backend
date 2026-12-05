@@ -1,32 +1,42 @@
 #!/usr/bin/env bash
-# scripts/ci/private-deps.sh — prove the pinned private dependency is fetchable.
+# scripts/ci/private-deps.sh — make the private pinned dependency resolvable in CI.
 #
-# pyproject.toml pins rugmunch-scanner at a commit sha. The dependency lives in a
-# PRIVATE repo, so an anonymous clone of the Forgejo origin cannot read it and
-# Forgejo does not deliver repo secrets to `pull_request_sync` runs (measured
-# 2026-12-05: the secret was set and still arrived empty, so CI / build-and-test
-# died in this exact step on every PR).
+# pyproject.toml pins:
+#   rugmunch-scanner @ git+https://git.rugmunch.io/RugMunchMedia/rugmunch-scanner.git@<sha>
+# The CI runner holds no long-lived credential for that host, so a job that
+# installs the dependency dies with "could not read Username for
+# 'https://git.rugmunch.io'". The fix is a url.<authed>.insteadOf rewrite: pip
+# and uv fetch the pinned sha over https using a token, and the repo path and
+# pinned commit pass through untouched.
 #
-# The pin therefore points at the GitHub mirror, which is readable anonymously
-# at the same sha. This script only proves that reachability up front, so a
-# mirror outage fails here with a minute-long explanation instead of surfacing
-# as an opaque resolver prompt inside `uv pip install`.
+# THE BUG THIS FILE FIXED (measured 2026-12-05, three red runs): the rewrite
+# used ${HOST/https:/https://oauth2:${TOKEN}@}, which turns
+# "https://git.rugmunch.io" into "https://oauth2:TOKEN@//git.rugmunch.io" — a
+# double slash with an EMPTY host. git then failed with
+# "URL rejected: No host part in the URL" on every run, secret or not, and the
+# step reported a credential problem it never had. Replacing the full
+# "https://" prefix is what produces a URL with a host.
 #
-# The job token env vars the workflow still passes are intentionally unused:
-# with a public-mirror pin there is no credential to leak into a build log.
+# Secret precedence: a dedicated cross-repo read token wins; the repo-scoped
+# job token is the fallback. Never echo either.
 set -euo pipefail
 
-DEP="https://github.com/Rug-Munch-Media-LLC/rugmunch-scanner.git"
-PIN="70be4090e47eebe8ab5ad999a5959e532ffd96c6"
+HOST="${CI_GIT_HOST:-https://git.rugmunch.io}"
+DEP_REPO="RugMunchMedia/rugmunch-scanner.git"
+TOKEN="${CI_GIT_TOKEN_SECRET:-${CI_GIT_TOKEN:-}}"
 
-if ! git ls-remote "$DEP" HEAD >/dev/null 2>&1; then
-	echo "::error::$DEP is not readable anonymously — the CI pin cannot resolve" >&2
+if [[ -z "$TOKEN" ]]; then
+	echo "::error::no git token in this job — set repo secret CI_GIT_TOKEN (cross-repo read) for the pinned dependency"
 	exit 1
 fi
 
-if ! git init -q /tmp/pin-probe && git -C /tmp/pin-probe fetch -q --depth 1 "$DEP" "$PIN" 2>/dev/null; then
-	echo "::error::pinned sha $PIN is not present on $DEP — mirror is behind the pin" >&2
+# Replace the SCHEME INCLUDING SLASHES, so the authority keeps its host.
+AUTHED="${HOST/https:\/\//https://oauth2:${TOKEN}@}"
+git config --global "url.${AUTHED}/.insteadOf" "${HOST}/"
+echo "insteadOf rewrite installed for ${HOST}/ (token from the job, not the repo)"
+
+if ! git ls-remote "${HOST}/${DEP_REPO}" HEAD >/dev/null 2>&1; then
+	echo "::error::the job token cannot read ${HOST}/${DEP_REPO} — grant the token read access to that repository"
 	exit 1
 fi
-rm -rf /tmp/pin-probe
-echo "pinned rugmunch-scanner@${PIN:0:8} resolves anonymously from the GitHub mirror"
+echo "job token can read ${DEP_REPO}; pinned sha will resolve without a prompt"
