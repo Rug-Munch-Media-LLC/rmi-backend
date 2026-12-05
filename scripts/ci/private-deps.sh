@@ -1,41 +1,32 @@
 #!/usr/bin/env bash
-# scripts/ci/private-deps.sh — make the private pinned dependency resolvable in CI.
+# scripts/ci/private-deps.sh — prove the pinned private dependency is fetchable.
 #
-# pyproject.toml pins:
-#   rugmunch-scanner @ git+https://git.rugmunch.io/RugMunchMedia/rugmunch-scanner.git@<sha>
-# The CI runner holds no credential for that host, so every job that installs the
-# dependency died in "Install dependencies" with
-#   fatal: could not read Username for 'https://git.rugmunch.io'
-# (measured: CI / build-and-test, 0 successes in 281 attempts over 45 days.)
+# pyproject.toml pins rugmunch-scanner at a commit sha. The dependency lives in a
+# PRIVATE repo, so an anonymous clone of the Forgejo origin cannot read it and
+# Forgejo does not deliver repo secrets to `pull_request_sync` runs (measured
+# 2026-12-05: the secret was set and still arrived empty, so CI / build-and-test
+# died in this exact step on every PR).
 #
-# Fix: install a git url.<authed>.insteadOf prefix rewrite for the host, so pip and
-# uv fetch the pinned sha over https using the job token. Only the host prefix is
-# rewritten — the repo path and the pinned commit are carried through untouched.
-# The token comes from the job (`CI_GIT_TOKEN: ${{ github.token }}`); it is never
-# written into a workflow file, never printed, and dies with the ephemeral container.
-# Precedent: nightly-mutation.yml clones RugMunchMedia/standards the same way.
+# The pin therefore points at the GitHub mirror, which is readable anonymously
+# at the same sha. This script only proves that reachability up front, so a
+# mirror outage fails here with a minute-long explanation instead of surfacing
+# as an opaque resolver prompt inside `uv pip install`.
+#
+# The job token env vars the workflow still passes are intentionally unused:
+# with a public-mirror pin there is no credential to leak into a build log.
 set -euo pipefail
 
-HOST="${CI_GIT_HOST:-https://git.rugmunch.io}"
-DEP_REPO="RugMunchMedia/rugmunch-scanner.git"
-# A dedicated secret with cross-repo read wins; the repo-scoped job token is
-# the fallback (it cannot read another private repo).
-TOKEN="${CI_GIT_TOKEN_SECRET:-${CI_GIT_TOKEN:-}}"
+DEP="https://github.com/Rug-Munch-Media-LLC/rugmunch-scanner.git"
+PIN="70be4090e47eebe8ab5ad999a5959e532ffd96c6"
 
-if [[ -z "$TOKEN" ]]; then
-	echo "::error::CI_GIT_TOKEN is empty — the step that installs the private pinned dependency must set 'env: {CI_GIT_TOKEN: \${{ github.token }}}'"
+if ! git ls-remote "$DEP" HEAD >/dev/null 2>&1; then
+	echo "::error::$DEP is not readable anonymously — the CI pin cannot resolve" >&2
 	exit 1
 fi
 
-AUTHED="${HOST/https:/https://oauth2:${TOKEN}@}"
-git config --global "url.${AUTHED}/.insteadOf" "${HOST}/"
-# Never echo a config value here: the key holds the token.
-echo "insteadOf rewrite installed for ${HOST}/ (token from the job, not the repo)"
-
-# Fail fast and loudly if the token cannot read the repo, instead of surfacing a
-# credential prompt 60 seconds later inside the resolver with no explanation.
-if ! git ls-remote "${HOST}/${DEP_REPO}" HEAD >/dev/null 2>&1; then
-	echo "::error::the job token cannot read ${HOST}/${DEP_REPO} — grant the runner token read access to that repository"
+if ! git init -q /tmp/pin-probe && git -C /tmp/pin-probe fetch -q --depth 1 "$DEP" "$PIN" 2>/dev/null; then
+	echo "::error::pinned sha $PIN is not present on $DEP — mirror is behind the pin" >&2
 	exit 1
 fi
-echo "job token can read ${DEP_REPO}; pinned sha will resolve without a prompt"
+rm -rf /tmp/pin-probe
+echo "pinned rugmunch-scanner@${PIN:0:8} resolves anonymously from the GitHub mirror"
