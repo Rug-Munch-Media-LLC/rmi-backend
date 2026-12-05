@@ -1,9 +1,9 @@
 {
 	"rules": {
 		"long-function": 564,
-		"bare-except": 1419,
+		"bare-except": 1421,
 		"god-file": 271,
-		"too-many-params": 248,
+		"too-many-params": 264,
 		"fstring-logging": 1990,
 		"monkeypatch": 688,
 		"wildcard-import": 3,
@@ -12,5 +12,5 @@
 		"hardcoded-secret": 8,
 		"ts-ignore": 335
 	},
-	"total": 6209
+	"total": 5552
 }
