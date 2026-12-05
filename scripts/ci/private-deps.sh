@@ -32,8 +32,15 @@ fi
 
 # Replace the SCHEME INCLUDING SLASHES, so the authority keeps its host.
 AUTHED="${HOST/https:\/\//https://oauth2:${TOKEN}@}"
-git config --global "url.${AUTHED}/.insteadOf" "${HOST}/"
-echo "insteadOf rewrite installed for ${HOST}/ (token from the job, not the repo)"
+
+# GitHub-Actions-style containers export HOME=/github/home, which may not exist
+# or may be read-only; a `git config --global` there fails and kills the step
+# before any diagnostic can be written. Use an explicit writable global config
+# that git AND the resolver (pip/uv shelling out to git) both inherit.
+export GIT_CONFIG_GLOBAL="${GIT_CONFIG_GLOBAL:-${PWD}/.gitconfig-ci}"
+: >"$GIT_CONFIG_GLOBAL" 2>/dev/null || export GIT_CONFIG_GLOBAL="${TMPDIR:-/tmp}/.gitconfig-ci"
+git config --file "$GIT_CONFIG_GLOBAL" "url.${AUTHED}/.insteadOf" "${HOST}/"
+echo "insteadOf rewrite installed for ${HOST}/ (global config ${GIT_CONFIG_GLOBAL}; token from the job)"
 
 # Diagnostics land in the job summary: Forgejo 17 returns 404 for the log API and
 # stores no step output rows, so the only readable channel from CI is
