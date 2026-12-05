@@ -54,12 +54,16 @@ async def _scan_stats() -> dict[str, Any]:
         async with async_session_factory() as session:
             total = (
                 await session.execute(
-                    select(func.count()).select_from(ScanResult).where(ScanResult.scanned_at >= since)
+                    select(func.count())
+                    .select_from(ScanResult)
+                    .where(ScanResult.scanned_at >= since)
                 )
             ).scalar()
             unique = (
                 await session.execute(
-                    select(func.count(func.distinct(ScanResult.token_address))).where(ScanResult.scanned_at >= since)
+                    select(func.count(func.distinct(ScanResult.token_address))).where(
+                        ScanResult.scanned_at >= since
+                    )
                 )
             ).scalar()
             by_chain_rows = (
@@ -126,16 +130,30 @@ async def _article_stats() -> dict[str, Any]:
     try:
         import httpx
 
-        base = os.getenv("QDRANT_URL", os.getenv("QDRANT_FALLBACK", "http://rmi-qdrant-v2:6333")).rstrip("/")
+        base = os.getenv(
+            "QDRANT_URL", os.getenv("QDRANT_FALLBACK", "http://rmi-qdrant-v2:6334")
+        ).rstrip("/")
         async with httpx.AsyncClient(timeout=10) as client:
             info = await client.get(f"{base}/collections/news_v2")
-            total = info.json().get("result", {}).get("points_count") if info.status_code == 200 else None
-            since = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=24)).isoformat()
+            total = (
+                info.json().get("result", {}).get("points_count")
+                if info.status_code == 200
+                else None
+            )
+            since = (
+                datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=24)
+            ).isoformat()
             count = await client.post(
                 f"{base}/collections/news_v2/points/count",
-                json={"filter": {"must": [{"key": "indexed_at", "range": {"gte": since}}]}},
+                json={
+                    "filter": {"must": [{"key": "indexed_at", "range": {"gte": since}}]}
+                },
             )
-            last24h = count.json().get("result", {}).get("count") if count.status_code == 200 else None
+            last24h = (
+                count.json().get("result", {}).get("count")
+                if count.status_code == 200
+                else None
+            )
         return {"total_articles": total, "articles_24h": last24h}
     except Exception as exc:
         logger.debug("overview_article_stats_failed err=%s", str(exc)[:200])
@@ -244,15 +262,23 @@ async def _bot_user_stats() -> dict[str, Any]:
             premium = 0
             by_tier: dict[str, int] = {}
             try:
-                rows = conn.execute("SELECT tier, COUNT(*) FROM users GROUP BY tier").fetchall()
+                rows = conn.execute(
+                    "SELECT tier, COUNT(*) FROM users GROUP BY tier"
+                ).fetchall()
                 for tier, count in rows:
                     tier = str(tier or "free").lower()
                     by_tier[tier] = int(count)
                     if tier in _PREMIUM_TIERS:
                         premium += int(count)
             except sqlite3.Error as exc:
-                record_silent_failure("api", "admin_tier_breakdown", exc, fallback="zero_tier")
-            return {"bot_users": int(total), "premium_users": premium, "by_tier": by_tier}
+                record_silent_failure(
+                    "api", "admin_tier_breakdown", exc, fallback="zero_tier"
+                )
+            return {
+                "bot_users": int(total),
+                "premium_users": premium,
+                "by_tier": by_tier,
+            }
         finally:
             conn.close()
     except (sqlite3.Error, OSError) as exc:
@@ -273,7 +299,10 @@ async def _system_stats() -> dict[str, Any]:
         resp = await health()
         stores = resp.stores if hasattr(resp, "stores") else {}
         healthy = sum(
-            1 for s in stores.values() if getattr(s, "healthy", False) or (isinstance(s, dict) and s.get("healthy"))
+            1
+            for s in stores.values()
+            if getattr(s, "healthy", False)
+            or (isinstance(s, dict) and s.get("healthy"))
         )
         return {
             "uptime_seconds": getattr(resp, "uptime_seconds", None),
@@ -301,7 +330,9 @@ async def _databus_stats() -> dict[str, Any]:
         status = await providers_status()
         providers = status.get("providers", []) if isinstance(status, dict) else []
         return {
-            "total": status.get("total") if isinstance(status, dict) else len(providers),
+            "total": status.get("total")
+            if isinstance(status, dict)
+            else len(providers),
             "healthy": status.get("healthy") if isinstance(status, dict) else None,
             "unhealthy": status.get("unhealthy") if isinstance(status, dict) else None,
         }
@@ -329,7 +360,17 @@ async def platform_overview(_=Depends(verify_admin)) -> dict[str, Any]:
         _system_stats(),
         _databus_stats(),
     )
-    scans, alerts, articles, feed_posts, ghost_drafts, api_keys, bot_users, system, databus = results  # type: ignore[misc]
+    (
+        scans,
+        alerts,
+        articles,
+        feed_posts,
+        ghost_drafts,
+        api_keys,
+        bot_users,
+        system,
+        databus,
+    ) = results  # type: ignore[misc]
 
     scans_d, alerts_d, articles_d = (
         cast("dict[str, Any]", scans),

@@ -33,7 +33,7 @@ _QDRANT_URL = (
     os.getenv("RMI_QDRANT_URL")
     or os.getenv("QDRANT_URL")
     or os.getenv("QDRANT_FALLBACK")
-    or "http://rmi-qdrant-v2:6333"
+    or "http://rmi-qdrant-v2:6334"
 ).rstrip("/")
 
 SCAN_COLLECTION = os.getenv("RMI_SCAN_INTEL_COLLECTION", "scan_intel")
@@ -62,20 +62,32 @@ async def _ensure_collection(name: str) -> None:
             )
             if create.status_code in (200, 201):
                 _ensured.add(name)
-                logger.info("scan_intel:collection_created name=%s dim=%d", name, EMBEDDING_DIM)
+                logger.info(
+                    "scan_intel:collection_created name=%s dim=%d", name, EMBEDDING_DIM
+                )
             else:
-                logger.warning("scan_intel:collection_create_failed name=%s status=%d", name, create.status_code)
+                logger.warning(
+                    "scan_intel:collection_create_failed name=%s status=%d",
+                    name,
+                    create.status_code,
+                )
     except (httpx.HTTPError, OSError, ValueError) as exc:
-        logger.debug("scan_intel:ensure_collection_failed name=%s err=%s", name, str(exc)[:120])
+        logger.debug(
+            "scan_intel:ensure_collection_failed name=%s err=%s", name, str(exc)[:120]
+        )
 
 
-async def _upsert(collection: str, doc_id: str, text: str, payload: dict[str, Any]) -> bool:
+async def _upsert(
+    collection: str, doc_id: str, text: str, payload: dict[str, Any]
+) -> bool:
     """Embed *text* and upsert one point. Returns True on success; never raises."""
     if not text.strip():
         return False
     vector = await get_embedding(text)
     if not vector:
-        logger.debug("scan_intel:embed_unavailable collection=%s doc=%s", collection, doc_id)
+        logger.debug(
+            "scan_intel:embed_unavailable collection=%s doc=%s", collection, doc_id
+        )
         return False
     await _ensure_collection(collection)
     digest = hashlib.sha256(doc_id.encode()).hexdigest()
@@ -85,13 +97,22 @@ async def _upsert(collection: str, doc_id: str, text: str, payload: dict[str, An
             resp = await client.put(
                 f"{_QDRANT_URL}/collections/{collection}/points",
                 params={"wait": True},
-                json={"points": [{"id": point_id, "vector": vector, "payload": payload}]},
+                json={
+                    "points": [{"id": point_id, "vector": vector, "payload": payload}]
+                },
             )
         if resp.status_code in (200, 202):
             return True
-        logger.debug("scan_intel:upsert_status=%d collection=%s body=%s", resp.status_code, collection, resp.text[:160])
+        logger.debug(
+            "scan_intel:upsert_status=%d collection=%s body=%s",
+            resp.status_code,
+            collection,
+            resp.text[:160],
+        )
     except (httpx.HTTPError, OSError, ValueError) as exc:
-        logger.debug("scan_intel:upsert_failed collection=%s err=%s", collection, str(exc)[:160])
+        logger.debug(
+            "scan_intel:upsert_failed collection=%s err=%s", collection, str(exc)[:160]
+        )
     return False
 
 
@@ -177,11 +198,22 @@ async def embed_scam_alert(alert: dict[str, Any]) -> bool:
     try:
         token = str(alert.get("token_address") or alert.get("token") or "unknown")
         chain = str(alert.get("chain") or "unknown")
-        scam_type = str(alert.get("event_type") or alert.get("category") or alert.get("type") or "scam")
+        scam_type = str(
+            alert.get("event_type")
+            or alert.get("category")
+            or alert.get("type")
+            or "scam"
+        )
         severity = str(alert.get("severity") or "medium")
-        description = str(alert.get("description") or alert.get("title") or json.dumps(alert, default=str)[:400])
+        description = str(
+            alert.get("description")
+            or alert.get("title")
+            or json.dumps(alert, default=str)[:400]
+        )
         text = f"Scam alert: {token} on {chain}\nType: {scam_type}\nSeverity: {severity}\nDetails: {description}"
-        doc_id = f"scam_alert:{alert.get('alert_id') or alert.get('id') or token}:{severity}"
+        doc_id = (
+            f"scam_alert:{alert.get('alert_id') or alert.get('id') or token}:{severity}"
+        )
         payload = {
             "kind": "scam_alert",
             "doc_id": doc_id,
@@ -211,11 +243,15 @@ def embed_scam_alert_bg(alert: dict[str, Any]) -> None:
 async def embed_shill_detection(record: dict[str, Any]) -> bool:
     """Embed one shill detection into ``social_intel``. Never raises."""
     try:
-        handle = str(record.get("handle") or record.get("account") or "unknown").lstrip("@")
+        handle = str(record.get("handle") or record.get("account") or "unknown").lstrip(
+            "@"
+        )
         token = str(record.get("token") or "unknown")
         platform = str(record.get("platform") or record.get("source") or "x")
         raw_engagement = record.get("engagement")
-        engagement: dict[str, Any] = dict(raw_engagement) if isinstance(raw_engagement, dict) else {}
+        engagement: dict[str, Any] = (
+            dict(raw_engagement) if isinstance(raw_engagement, dict) else {}
+        )
         likes = engagement.get("likes", record.get("likes") or "n/a")
         retweets = engagement.get("retweets", record.get("retweets") or "n/a")
         suspicion = record.get("suspicion_score") or record.get("suspicion") or "n/a"

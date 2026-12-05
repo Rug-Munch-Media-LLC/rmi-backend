@@ -34,8 +34,8 @@ def _get_url(key: str, docker: str, local: str) -> str:
 # to localhost so ``pytest`` and local ``uvicorn`` work out of the box.
 QDRANT_URL = _get_url(
     "QDRANT_URL",
-    docker="http://rmi-qdrant:6333",
-    local="http://127.0.0.1:6333",
+    docker="http://rmi-qdrant:6334",
+    local="http://127.0.0.1:6334",
 )
 CLICKHOUSE_URL = _get_url(
     "CLICKHOUSE_URL",

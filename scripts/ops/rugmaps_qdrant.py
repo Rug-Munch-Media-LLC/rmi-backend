@@ -16,7 +16,7 @@ Usage:
     python scripts/ops/rugmaps_qdrant.py --health --json
 
     # Custom Qdrant URL:
-    python scripts/ops/rugmaps_qdrant.py --create --url http://qdrant.example:6333
+    python scripts/ops/rugmaps_qdrant.py --create --url http://qdrant.example:6334
 
     # CI gate mode: exit 1 unless ALL rgm_* collections exist with
     # the expected dimension:
@@ -106,7 +106,10 @@ async def _run(args: argparse.Namespace) -> int:
                     print(f"  {state} {col['collection']}: {col['points_count']} pts")
             return 0 if metrics.get("status") == "ok" else 1
 
-        print("No action requested. Use --create, --audit, --health, or --check.", file=sys.stderr)
+        print(
+            "No action requested. Use --create, --audit, --health, or --check.",
+            file=sys.stderr,
+        )
         return 2
     finally:
         await qdrant.close()
@@ -117,13 +120,21 @@ def main() -> int:
     p.add_argument(
         "--url",
         default=None,
-        help="Qdrant base URL (default: QDRANT_URL env or http://rmi-qdrant:6333)",
+        help="Qdrant base URL (default: QDRANT_URL env or http://rmi-qdrant:6334)",
     )
-    p.add_argument("--create", action="store_true", help="Create missing rgm_* collections")
+    p.add_argument(
+        "--create", action="store_true", help="Create missing rgm_* collections"
+    )
     p.add_argument("--audit", action="store_true", help="Audit rgm_* collection state")
     p.add_argument("--health", action="store_true", help="Report health metrics")
-    p.add_argument("--check", action="store_true", help="CI mode: exit 1 if any rgm_* collection is missing/mismatched")
-    p.add_argument("--json", action="store_true", help="Emit JSON output (audit/health)")
+    p.add_argument(
+        "--check",
+        action="store_true",
+        help="CI mode: exit 1 if any rgm_* collection is missing/mismatched",
+    )
+    p.add_argument(
+        "--json", action="store_true", help="Emit JSON output (audit/health)"
+    )
     args = p.parse_args()
     return asyncio.run(_run(args))
 

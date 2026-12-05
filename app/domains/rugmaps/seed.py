@@ -76,7 +76,9 @@ def _clickhouse_settings() -> dict[str, Any]:
         "port": int(os.getenv("CLICKHOUSE_PORT", "9000")),
         "user": os.getenv("CLICKHOUSE_USER", "rmi"),
         "password": os.getenv("CLICKHOUSE_PASSWORD", ""),
-        "database": os.getenv("CLICKHOUSE_DB", os.getenv("CLICKHOUSE_DATABASE", "default")),
+        "database": os.getenv(
+            "CLICKHOUSE_DB", os.getenv("CLICKHOUSE_DATABASE", "default")
+        ),
     }
 
 
@@ -90,7 +92,9 @@ def _point_id(chain: str, address: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{chain}:{address.lower()}"))
 
 
-async def _embed_batch(client: httpx.AsyncClient, embed_url: str, texts: list[str]) -> list[list[float]]:
+async def _embed_batch(
+    client: httpx.AsyncClient, embed_url: str, texts: list[str]
+) -> list[list[float]]:
     """Embed one batch via Qwen3-4B; returns 2560-dim vectors.
 
     Falls back to a zero vector per failed text so a single bad request
@@ -130,12 +134,18 @@ async def seed_wallets(
     qdrant_url = (
         qdrant_url
         if qdrant_url is not None
-        else resolve_service_url("QDRANT_URL", docker="http://rmi-qdrant:6333", local="http://localhost:6333")
+        else resolve_service_url(
+            "QDRANT_URL", docker="http://rmi-qdrant:6334", local="http://localhost:6334"
+        )
     ).rstrip("/")
     embed_url = (
         embed_url
         if embed_url is not None
-        else resolve_service_url("EMBEDDER_URL", docker="http://127.0.0.1:8004/v1", local="http://127.0.0.1:8005/v1")
+        else resolve_service_url(
+            "EMBEDDER_URL",
+            docker="http://127.0.0.1:8004/v1",
+            local="http://127.0.0.1:8005/v1",
+        )
     ).rstrip("/")
     table = os.getenv("RGM_SEED_TABLE", "wallet_memory.wallet_labels")
 
@@ -144,7 +154,9 @@ async def seed_wallets(
 
     ch = ClickHouseClient(**_clickhouse_settings())
     try:
-        rows = ch.execute(SEED_QUERY.format(table=table, limit=int(limit) * FETCH_FACTOR))
+        rows = ch.execute(
+            SEED_QUERY.format(table=table, limit=int(limit) * FETCH_FACTOR)
+        )
     finally:
         ch.disconnect()
 
@@ -165,7 +177,12 @@ async def seed_wallets(
             break
     rows = unique_rows
 
-    logger.info("clickhouse_rows=%d limit=%d duplicates_skipped=%d", len(rows), limit, duplicates_skipped)
+    logger.info(
+        "clickhouse_rows=%d limit=%d duplicates_skipped=%d",
+        len(rows),
+        limit,
+        duplicates_skipped,
+    )
 
     embedded_at = datetime.now(UTC).isoformat()
     points: list[models.PointStruct] = []
@@ -185,7 +202,9 @@ async def seed_wallets(
             batch = rows[start : start + EMBED_BATCH]
             batch_points = []
             try:
-                vectors = await _embed_batch(http, embed_url, [_embed_text(r[3], r[2]) for r in batch])
+                vectors = await _embed_batch(
+                    http, embed_url, [_embed_text(r[3], r[2]) for r in batch]
+                )
             except Exception as e:
                 logger.warning("embed_batch_error offset=%d err=%s", start, e)
                 stats["failed"] += len(batch)
@@ -249,10 +268,20 @@ async def _upsert_points(qdrant_url: str, points: list[models.PointStruct]) -> i
 def main() -> int:
     """CLI entrypoint for ``scripts/ops/rugmaps_seed_wallets.py``."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=10_000, help="Max wallets to seed (default 10000)")
-    parser.add_argument("--qdrant-url", default=None, help="Qdrant base URL (default: QDRANT_URL env)")
-    parser.add_argument("--embed-url", default=None, help="Qwen3 /v1/embeddings base URL (default: EMBEDDER_URL env)")
-    parser.add_argument("--dry-run", action="store_true", help="Fetch + embed but do not upsert")
+    parser.add_argument(
+        "--limit", type=int, default=10_000, help="Max wallets to seed (default 10000)"
+    )
+    parser.add_argument(
+        "--qdrant-url", default=None, help="Qdrant base URL (default: QDRANT_URL env)"
+    )
+    parser.add_argument(
+        "--embed-url",
+        default=None,
+        help="Qwen3 /v1/embeddings base URL (default: EMBEDDER_URL env)",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Fetch + embed but do not upsert"
+    )
     args = parser.parse_args()
 
     stats = asyncio.run(

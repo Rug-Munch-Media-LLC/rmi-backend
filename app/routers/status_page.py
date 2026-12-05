@@ -67,7 +67,9 @@ async def check_http_service(url: str, timeout: float = 5.0) -> dict[str, Any]:
     start = time.monotonic()
     try:
         async with (
-            aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
+            aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=timeout)
+            ) as session,
             session.get(url) as resp,
         ):
             latency_ms = (time.monotonic() - start) * 1000
@@ -152,7 +154,9 @@ def check_clickhouse() -> dict[str, Any]:
         latency_ms = (time.monotonic() - start) * 1000
 
         # Get label count
-        label_count = client.query("SELECT count() FROM wallet_memory.wallet_labels").result_rows
+        label_count = client.query(
+            "SELECT count() FROM wallet_memory.wallet_labels"
+        ).result_rows
         count = label_count[0][0] if label_count else 0
 
         return {
@@ -206,7 +210,9 @@ def get_incidents(limit: int = 20) -> list[dict[str, Any]]:
     return [json.loads(i) for i in incidents]
 
 
-def report_incident(service: str, severity: str, message: str, resolved: bool = False) -> None:
+def report_incident(
+    service: str, severity: str, message: str, resolved: bool = False
+) -> None:
     """Report an incident."""
     r = get_redis()
     if not r:
@@ -265,7 +271,7 @@ SERVICES: dict[str, dict[str, Any]] = {
     "qdrant": {
         "name": "Qdrant Vector DB",
         "check_type": "http",
-        "url": "http://rmi-qdrant:6333/health",
+        "url": "http://rmi-qdrant:6334/health",
         "critical": False,
     },
 }
@@ -284,7 +290,9 @@ def get_uptime_history(days: int = 30) -> dict[str, Any]:
             day = (datetime.now(UTC) - timedelta(days=i)).strftime("%Y-%m-%d")
             key = f"rmi:status:uptime:{service_name}:{day}"
             data = r.get(key)
-            day_data = json.loads(data) if data else {"uptime_pct": 100.0, "incidents": 0}
+            day_data = (
+                json.loads(data) if data else {"uptime_pct": 100.0, "incidents": 0}
+            )
             daily_uptime.append(
                 {
                     "date": day,
