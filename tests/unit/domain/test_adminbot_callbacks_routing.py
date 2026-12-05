@@ -126,6 +126,17 @@ def admin_mocks():
     container: dict[str, Mock | AsyncMock] = {}
     patchers: list[patch] = []
 
+    # The subject here is ROUTING, not identity resolution. Pin the owner check to
+    # this test's own owner: adminbot/config.py resolves the allowed-user list from
+    # env, then a gopass secret, so a runner without gopass produced an EMPTY owner
+    # list and every callback was dropped before routing (CI, 2026-12-05).
+    owner_patcher = patch(
+        "app.domains.telegram.adminbot.callbacks._dispatch.is_owner",
+        side_effect=lambda update: update.effective_user.id == OWNER_ID,
+    )
+    owner_patcher.start()
+    patchers.append(owner_patcher)
+
     def install(mod, name: str, *, ret=None, async_: bool = False) -> Mock | AsyncMock:
         mk = AsyncMock(return_value=ret) if async_ else Mock(return_value=ret)
         patcher = patch.object(mod, name, mk)
