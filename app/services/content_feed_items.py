@@ -85,9 +85,7 @@ def _severity_for_item(payload: dict[str, Any], score: float) -> str:
     return raw if raw in _SEVERITIES else _severity_for(score)
 
 
-def build_item(
-    payload: dict[str, Any], collection: str, score: float
-) -> dict[str, Any]:
+def build_item(payload: dict[str, Any], collection: str) -> dict[str, Any]:
     """Project a Qdrant payload onto the feed's item shape.
 
     Handles both collection families:
