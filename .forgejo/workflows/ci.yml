@@ -125,21 +125,10 @@ jobs:
         uv python install ${{ env.PYTHON_VERSION }}
         uv venv --python ${{ env.PYTHON_VERSION }} .venv
 
-    - name: Cross-repo token present
-      if: ${{ secrets.CI_GIT_TOKEN != '' }}
-      run: echo "cross-repo read token delivered to this run"
-    - name: Cross-repo token EMPTY
-      if: ${{ secrets.CI_GIT_TOKEN == '' }}
-      run: echo "::warning::no cross-repo token in this run — only the repo job token is available"
-    - name: Resolve private pinned dependency
+    - name: Install vendored pinned dependency
       if: needs.changes.outputs.docs_only != 'true'
-      env:
-        # A repo secret is preferred: the job token is scoped to THIS repo and
-        # Forgejo grants no cross-repo read, so it cannot resolve the private
-        # pinned dependency. The job token stays as the fallback. Neither value
-        # is ever written into this file.
-        CI_GIT_TOKEN_SECRET: ${{ secrets.CI_GIT_TOKEN }}
-        CI_GIT_TOKEN: ${{ github.token }}
+      # Offline: the private scanner ships as vendor/rugmunch_scanner-<pin>.whl.
+      # No secret, no token, no network — see vendor/README.md for why.
       run: bash scripts/ci/private-deps.sh
 
     - name: Install dependencies

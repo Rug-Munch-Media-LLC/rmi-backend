@@ -7695,6 +7695,7 @@ crawl = [
     { name = "crawl4ai" },
 ]
 dev = [
+    { name = "aiosqlite" },
     { name = "bandit" },
     { name = "deptry" },
     { name = "fakeredis" },
@@ -7742,6 +7743,7 @@ otel = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.4" },
     { name = "aiohttp", marker = "extra == 'otel'", specifier = ">=3.14.4" },
+    { name = "aiosqlite", marker = "extra == 'dev'", specifier = ">=0.20.0" },
     { name = "alembic", specifier = ">=1.14.0" },
     { name = "arize-phoenix-otel", marker = "extra == 'otel'", specifier = ">=0.4.0" },
     { name = "asyncpg", specifier = ">=0.30.0" },
@@ -7830,7 +7832,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.32.0" },
     { name = "respx", marker = "extra == 'dev'", specifier = ">=0.23.1" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16.0" },
-    { name = "rugmunch-scanner", git = "https://git.rugmunch.io/RugMunchMedia/rugmunch-scanner.git?rev=70be4090e47eebe8ab5ad999a5959e532ffd96c6" },
+    { name = "rugmunch-scanner", specifier = "==0.2.0" },
     { name = "scalar-fastapi", specifier = "==1.8.2" },
     { name = "semgrep", marker = "extra == 'dev'", specifier = ">=1.176.0" },
     { name = "sentence-transformers", specifier = ">=3.0.0" },
@@ -8085,7 +8087,7 @@ wheels = [
 [[package]]
 name = "rugmunch-scanner"
 version = "0.2.0"
-source = { git = "https://git.rugmunch.io/RugMunchMedia/rugmunch-scanner.git?rev=70be4090e47eebe8ab5ad999a5959e532ffd96c6#70be4090e47eebe8ab5ad999a5959e532ffd96c6" }
+source = { registry = "vendor" }
 dependencies = [
     { name = "httpx" },
     { name = "networkx" },
@@ -8093,6 +8095,10 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
     { name = "structlog" },
+]
+wheels = [
+    { path = "rugmunch_scanner-0.2.0-py3-none-any.whl" },
+    { path = "rugmunch_scanner-0.2.0-py3-none-any.whl" },
 ]
 
 [[package]]
