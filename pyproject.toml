@@ -33,8 +33,20 @@ dependencies = [
     #   3. replace the @<40-hex-sha> below
     #   4. verify:  uv lock --dry-run   (read-only check, writes no lockfile)
     #   5. update the table in docs/DEPENDENCY-PINNING.md
-    #   6. commit as:  fix(deps): pin rugmunch-scanner to <short-sha>
-    "rugmunch-scanner @ git+https://git.rugmunch.io/RugMunchMedia/rugmunch-scanner.git@70be4090e47eebe8ab5ad999a5959e532ffd96c6",
+    #   6. build the wheel: uv build --wheel --out-dir vendor (in the scanner repo,
+    #      checked out at the pin) and commit it; update vendor/README.md.
+    #   7. commit as:  fix(deps): bump vendored rugmunch-scanner to <short-sha>
+    #
+    # VENDORED (2026-12-05): CI could not read the private Forgejo repo. The
+    # public host resolves through Cloudflare and answers 403 for the runner even
+    # with a valid token, and pull_request_sync runs never received the secret.
+    # The wheel at vendor/ is built from sha 70be4090e47e; `vendor/README.md`
+    # carries the rebuild command and the verification line.
+    "rugmunch-scanner==0.2.0",
+    # Both were imported by app/ modules while undeclared; CI only noticed
+    # bs4 when tests/test_tg_news_preview.py imported the parser.
+    "beautifulsoup4>=4.12.0",
+    "instructor>=1.3.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.9.0",
@@ -554,3 +566,7 @@ exclude = ["tests/*", "alembic/*", "app/_archive/*", "app/legacy/*"]
 
 [tool.fleet-gates]
 scan-roots = ["app", "src"]
+
+[tool.uv]
+# The private scanner ships as a committed wheel; no network, no credentials.
+find-links = ["vendor"]

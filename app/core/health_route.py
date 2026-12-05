@@ -13,7 +13,7 @@ Dev/local/test mode switches defaults to localhost.
 
   URL                    Env var           Docker default            Dev default
   ─────────────────────────────────────────────────────────────────────────────
-  Qdrant                 QDRANT_URL        http://rmi-qdrant:6333    http://127.0.0.1:6333
+  Qdrant                 QDRANT_URL        http://rmi-qdrant:6334    http://127.0.0.1:6334
   ClickHouse             CLICKHOUSE_URL    http://rmi-clickhouse:8123/  http://127.0.0.1:8123/
   MinIO                  MINIO_URL         http://rmi-minio:9000     http://127.0.0.1:9000
   Ethereum RPC           RETH_URL          http://127.0.0.1:8545     http://127.0.0.1:8545
@@ -196,7 +196,10 @@ async def readiness() -> JSONResponse:
     r2 = await _check_store("postgres", _check_postgres())
     redis_ok = r1 if not isinstance(r1, Exception) else {"healthy": False}
     pg_ok = r2 if not isinstance(r2, Exception) else {"healthy": False}
-    checks = {"redis": redis_ok.get("healthy", False), "postgres": pg_ok.get("healthy", False)}
+    checks = {
+        "redis": redis_ok.get("healthy", False),
+        "postgres": pg_ok.get("healthy", False),
+    }
     all_ok = all(checks.values())
     # Always 200: the readiness STATE is carried in the body so dashboards
     # and orchestrators can distinguish "probe failed" from "deps down".

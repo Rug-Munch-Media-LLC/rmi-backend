@@ -24,7 +24,7 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-QDRANT_URL = os.getenv("QDRANT_URL", "http://rmi-qdrant:6333").rstrip("/")
+QDRANT_URL = os.getenv("QDRANT_URL", "http://rmi-qdrant:6334").rstrip("/")
 WALLET_V2_COLLECTION = os.getenv("WALLET_V2_COLLECTION", "wallet_v2")
 
 # Payload keys we probe when scrolling wallet_v2. Different seeders have
@@ -98,9 +98,24 @@ _BRIDGE_KEYWORDS = (
     "arbitrum bridge",
     "portal",
 )
-_WHALE_KEYWORDS = ("whale", "smart money", "insider", "large holder", "big holder", "accumulator")
+_WHALE_KEYWORDS = (
+    "whale",
+    "smart money",
+    "insider",
+    "large holder",
+    "big holder",
+    "accumulator",
+)
 _BOT_KEYWORDS = ("bot", "mev", "arb", "sniping", "sniper", "sandwich", "frontrun")
-_DEV_KEYWORDS = ("deployer", "dev wallet", "developer", "creator", "team wallet", "founder", "multisig")
+_DEV_KEYWORDS = (
+    "deployer",
+    "dev wallet",
+    "developer",
+    "creator",
+    "team wallet",
+    "founder",
+    "multisig",
+)
 
 
 def classify_label(label: str, category: str = "") -> str:
@@ -119,11 +134,15 @@ def classify_label(label: str, category: str = "") -> str:
         return "mixer"
     if cat == "bridge" or any(kw in text for kw in _BRIDGE_KEYWORDS):
         return "bridge"
-    if cat in ("whale", "smart_money", "insider") or any(kw in text for kw in _WHALE_KEYWORDS):
+    if cat in ("whale", "smart_money", "insider") or any(
+        kw in text for kw in _WHALE_KEYWORDS
+    ):
         return "whale"
     if cat == "sniper" or any(kw in text for kw in _BOT_KEYWORDS):
         return "sniper" if ("sniper" in text or cat == "sniper") else "bot"
-    if cat in ("deployer", "developer", "dev") or any(kw in text for kw in _DEV_KEYWORDS):
+    if cat in ("deployer", "developer", "dev") or any(
+        kw in text for kw in _DEV_KEYWORDS
+    ):
         return "dev"
     return "normal"
 
@@ -156,7 +175,10 @@ async def _scroll_wallet_v2(
             # Probe collection existence first (fast 404 check).
             r = await client.get(f"/collections/{WALLET_V2_COLLECTION}")
             if r.status_code != 200:
-                logger.debug("wallet_v2 collection missing or unreachable status=%d", r.status_code)
+                logger.debug(
+                    "wallet_v2 collection missing or unreachable status=%d",
+                    r.status_code,
+                )
                 return {}
 
             for key in _WALLET_ADDRESS_KEYS:
@@ -172,7 +194,9 @@ async def _scroll_wallet_v2(
                         ]
                     },
                 }
-                s = await client.post(f"/collections/{WALLET_V2_COLLECTION}/points/scroll", json=body)
+                s = await client.post(
+                    f"/collections/{WALLET_V2_COLLECTION}/points/scroll", json=body
+                )
                 if s.status_code != 200:
                     continue
                 points = s.json().get("result", {}).get("points", []) or []
@@ -190,8 +214,15 @@ async def _scroll_wallet_v2(
 
 def _qdrant_payload_to_label(addr: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Normalize a wallet_v2 point payload into a label record."""
-    label = str(payload.get("label") or payload.get("label_name") or payload.get("name") or "")
-    category = str(payload.get("label_type") or payload.get("label_category") or payload.get("category") or "")
+    label = str(
+        payload.get("label") or payload.get("label_name") or payload.get("name") or ""
+    )
+    category = str(
+        payload.get("label_type")
+        or payload.get("label_category")
+        or payload.get("category")
+        or ""
+    )
     chain = str(payload.get("chain") or payload.get("chain_id") or "")
     entity = str(payload.get("entity") or payload.get("entity_name") or "")
     return {
@@ -357,7 +388,9 @@ def _merge_label_sources(
             first = ch_labels[0]
             rec["label"] = first.get("label") or ""
             rec["entity_type"] = first.get("category") or ""
-            rec["class"] = first.get("class") or classify_label(rec["label"], rec["entity_type"])
+            rec["class"] = first.get("class") or classify_label(
+                rec["label"], rec["entity_type"]
+            )
             rec["source"] = first.get("source") or "clickhouse_wallet_memory"
             rec["sanctioned"] = bool(first.get("sanctioned"))
 
@@ -368,18 +401,24 @@ def _merge_label_sources(
                 rec["label"] = sc["entity_name"]
             if sc.get("entity_type"):
                 rec["entity_type"] = sc["entity_type"]
-            rec["class"] = sc.get("class") or classify_label(rec["label"], rec["entity_type"])
+            rec["class"] = sc.get("class") or classify_label(
+                rec["label"], rec["entity_type"]
+            )
             rec["source"] = sc.get("source") or rec["source"]
             rec["persona"] = sc.get("persona", "")
             rec["entity_name"] = sc.get("entity_name", "")
-            rec["risk_score"] = float(sc.get("risk_score") or rec.get("risk_score") or 0)
+            rec["risk_score"] = float(
+                sc.get("risk_score") or rec.get("risk_score") or 0
+            )
 
         # Qdrant point — fallback if neither ClickHouse nor scanner hit.
         qp = qdrant.get(key)
         if qp and not rec["label"]:
             rec["label"] = qp.get("label") or ""
             rec["entity_type"] = qp.get("entity_type") or qp.get("category") or ""
-            rec["class"] = qp.get("class") or classify_label(rec["label"], rec["entity_type"])
+            rec["class"] = qp.get("class") or classify_label(
+                rec["label"], rec["entity_type"]
+            )
             rec["source"] = qp.get("source") or "wallet_v2_qdrant"
             if qp.get("risk_score"):
                 rec["risk_score"] = float(qp["risk_score"])
@@ -415,7 +454,11 @@ async def batch_lookup_wallet_labels(
         scanner = {}
 
     labels = _merge_label_sources(qdrant, clickhouse, scanner, clean)
-    labeled = sum(1 for v in labels.values() if v.get("label") or v.get("entity_type") or v.get("labels"))
+    labeled = sum(
+        1
+        for v in labels.values()
+        if v.get("label") or v.get("entity_type") or v.get("labels")
+    )
 
     return {
         "addresses": clean,

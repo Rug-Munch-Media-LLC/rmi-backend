@@ -1,41 +1,55 @@
 #!/usr/bin/env bash
-# scripts/ci/private-deps.sh — make the private pinned dependency resolvable in CI.
+# scripts/ci/private-deps.sh — install the vendored private dependency, offline.
 #
-# pyproject.toml pins:
-#   rugmunch-scanner @ git+https://git.rugmunch.io/RugMunchMedia/rugmunch-scanner.git@<sha>
-# The CI runner holds no credential for that host, so every job that installs the
-# dependency died in "Install dependencies" with
-#   fatal: could not read Username for 'https://git.rugmunch.io'
-# (measured: CI / build-and-test, 0 successes in 281 attempts over 45 days.)
+# HISTORY (why this is not a git fetch any more): `rugmunch-scanner` lives in a
+# private Forgejo repo. Installing it as `git+https://git.rugmunch.io/...` from a
+# runner failed for three independent reasons, each measured on 2026-12-05:
 #
-# Fix: install a git url.<authed>.insteadOf prefix rewrite for the host, so pip and
-# uv fetch the pinned sha over https using the job token. Only the host prefix is
-# rewritten — the repo path and the pinned commit are carried through untouched.
-# The token comes from the job (`CI_GIT_TOKEN: ${{ github.token }}`); it is never
-# written into a workflow file, never printed, and dies with the ephemeral container.
-# Precedent: nightly-mutation.yml clones RugMunchMedia/standards the same way.
+#   1. the rewrite built `https://oauth2:TOKEN@//git.rugmunch.io` (empty
+#      authority) -> "URL rejected: No host part in the URL";
+#   2. once the URL was correct, the public host answered
+#      `403 User permission denied` from Cloudflare even with a valid token;
+#   3. `pull_request_sync` runs do not reliably receive repo secrets.
+#
+# The wheel in `vendor/` is built from the pinned sha (see vendor/README.md), so
+# the build path needs no network, no token and no host. This step installs it
+# into the job venv and refuses to continue if the version disagrees with the
+# pyproject pin — a silent mismatch is how a stale scanner ships unnoticed.
 set -euo pipefail
 
-HOST="${CI_GIT_HOST:-https://git.rugmunch.io}"
-DEP_REPO="RugMunchMedia/rugmunch-scanner.git"
-# A dedicated secret with cross-repo read wins; the repo-scoped job token is
-# the fallback (it cannot read another private repo).
-TOKEN="${CI_GIT_TOKEN_SECRET:-${CI_GIT_TOKEN:-}}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+VENV_PY="${VENV_PY:-$ROOT/.venv/bin/python}"
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 
-if [[ -z "$TOKEN" ]]; then
-	echo "::error::CI_GIT_TOKEN is empty — the step that installs the private pinned dependency must set 'env: {CI_GIT_TOKEN: \${{ github.token }}}'"
-	exit 1
+PIN="$(sed -n 's/.*"rugmunch-scanner==\([0-9][^"]*\)".*/\1/p' "$ROOT/pyproject.toml" | head -1)"
+shopt -s nullglob
+wheels=("$ROOT"/vendor/rugmunch_scanner-"$PIN"-*.whl)
+shopt -u nullglob
+if ((${#wheels[@]} > 1)); then
+  echo "::error::more than one vendored wheel for rugmunch-scanner==$PIN under vendor/ — a second copy is drift"
+  exit 1
+fi
+WHEEL="${wheels[0]:-}"
+
+{
+  echo "## private-deps probe"
+  echo "- pyproject pin: ${PIN:-<none found>}"
+  echo "- wheel: ${WHEEL:-<none found>}"
+} >>"$SUMMARY" 2>&1
+
+if [[ -z "$PIN" || -z "$WHEEL" ]]; then
+  echo "::error::vendored wheel for rugmunch-scanner==${PIN:-?} is missing under vendor/ — see vendor/README.md"
+  exit 1
 fi
 
-AUTHED="${HOST/https:/https://oauth2:${TOKEN}@}"
-git config --global "url.${AUTHED}/.insteadOf" "${HOST}/"
-# Never echo a config value here: the key holds the token.
-echo "insteadOf rewrite installed for ${HOST}/ (token from the job, not the repo)"
-
-# Fail fast and loudly if the token cannot read the repo, instead of surfacing a
-# credential prompt 60 seconds later inside the resolver with no explanation.
-if ! git ls-remote "${HOST}/${DEP_REPO}" HEAD >/dev/null 2>&1; then
-	echo "::error::the job token cannot read ${HOST}/${DEP_REPO} — grant the runner token read access to that repository"
-	exit 1
+if [[ ! -x "$VENV_PY" ]]; then
+  echo "::error::no venv python at $VENV_PY — this step must run after 'Setup Python'"
+  exit 1
 fi
-echo "job token can read ${DEP_REPO}; pinned sha will resolve without a prompt"
+
+uv pip install --python "$VENV_PY" "$WHEEL" >>"$SUMMARY" 2>&1
+"$VENV_PY" -c 'from rugmunch_scanner.detectors.honeypot import HoneypotDetector' || {
+  echo "::error::vendored wheel installed but the honeypot package is not importable"
+  exit 1
+}
+echo "vendored rugmunch-scanner==${PIN} installed from $(basename "$WHEEL")" | tee -a "$SUMMARY"

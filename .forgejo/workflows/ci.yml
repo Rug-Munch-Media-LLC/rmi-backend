@@ -125,15 +125,10 @@ jobs:
         uv python install ${{ env.PYTHON_VERSION }}
         uv venv --python ${{ env.PYTHON_VERSION }} .venv
 
-    - name: Resolve private pinned dependency
+    - name: Install vendored pinned dependency
       if: needs.changes.outputs.docs_only != 'true'
-      env:
-        # A repo secret is preferred: the job token is scoped to THIS repo and
-        # Forgejo grants no cross-repo read, so it cannot resolve the private
-        # pinned dependency. The job token stays as the fallback. Neither value
-        # is ever written into this file.
-        CI_GIT_TOKEN_SECRET: ${{ secrets.CI_GIT_TOKEN }}
-        CI_GIT_TOKEN: ${{ github.token }}
+      # Offline: the private scanner ships as vendor/rugmunch_scanner-<pin>.whl.
+      # No secret, no token, no network — see vendor/README.md for why.
       run: bash scripts/ci/private-deps.sh
 
     - name: Install dependencies
@@ -183,9 +178,18 @@ jobs:
       if: needs.changes.outputs.docs_only != 'true'
       run: |
         source .venv/bin/activate
+        # Forgejo 17 serves no job logs (log API 404s, no output rows), so a red
+        # run is undebuggable unless the tail lands in the step summary.
+        set +e
         pytest tests/ -x -q --tb=short -m "not integration and not benchmark" \
           -n 4 --dist loadfile --max-worker-restart=3 \
-          --durations=10
+          --durations=10 > /tmp/unit.log 2>&1
+        rc=$?
+        if [ "$rc" -ne 0 ]; then
+          tail -n 120 /tmp/unit.log >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+        fi
+        tail -n 20 /tmp/unit.log
+        exit "$rc"
 
     - name: Coverage (single serial pass, enforces the floor)
       # Coverage is a REPORT, not a wall-clock gate: it runs once, serially (no xdist),

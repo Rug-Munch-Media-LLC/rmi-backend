@@ -36,7 +36,7 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-QDRANT_URL = os.getenv("QDRANT_URL", "http://rmi-qdrant:6333").rstrip("/")
+QDRANT_URL = os.getenv("QDRANT_URL", "http://rmi-qdrant:6334").rstrip("/")
 WALLET_COLLECTION = os.getenv("WALLET_EMBEDDINGS_COLLECTION", "wallet_embeddings")
 DENSE_VECTOR_NAME = "dense"
 DEFAULT_DIM = int(os.getenv("WALLET_EMBEDDINGS_DIM", "1024"))
@@ -61,7 +61,9 @@ async def close() -> None:
         _client = None
 
 
-async def ensure_collection(collection: str = WALLET_COLLECTION, dim: int = DEFAULT_DIM) -> bool:
+async def ensure_collection(
+    collection: str = WALLET_COLLECTION, dim: int = DEFAULT_DIM
+) -> bool:
     """Create *collection* when missing (named dense vector config).
 
     Collection configs are immutable in Qdrant, so the dimension must be
@@ -75,14 +77,19 @@ async def ensure_collection(collection: str = WALLET_COLLECTION, dim: int = DEFA
         if r.status_code == 200:
             _collections_known.add(collection)
             return True
-        payload: dict[str, Any] = {"vectors": {DENSE_VECTOR_NAME: {"size": dim, "distance": "Cosine"}}}
+        payload: dict[str, Any] = {
+            "vectors": {DENSE_VECTOR_NAME: {"size": dim, "distance": "Cosine"}}
+        }
         r = await client.put(f"/collections/{collection}", json=payload)
         ok = r.status_code in (200, 201)
         if ok:
             _collections_known.add(collection)
             return ok
         logger.warning(
-            "qdrant_ann_create_failed collection=%s status=%d body=%s", collection, r.status_code, r.text[:200]
+            "qdrant_ann_create_failed collection=%s status=%d body=%s",
+            collection,
+            r.status_code,
+            r.text[:200],
         )
         return False
     except Exception as e:
@@ -125,7 +132,9 @@ async def add(
         r = await client.put(f"/collections/{collection}/points", json=payload)
         ok = r.status_code in (200, 201)
         if not ok:
-            logger.warning("qdrant_ann_add_failed status=%d body=%s", r.status_code, r.text[:200])
+            logger.warning(
+                "qdrant_ann_add_failed status=%d body=%s", r.status_code, r.text[:200]
+            )
         return ok
     except Exception as e:
         logger.warning("qdrant_ann_add_error: %s", e)
@@ -160,8 +169,11 @@ async def add_many(
                 "vector": {DENSE_VECTOR_NAME: vec},
                 "payload": {
                     "doc_id": doc_id,
-                    "content": ((texts[i] if texts and i < len(texts) else "") or "")[:10000],
-                    "metadata": (metadata[i] if metadata and i < len(metadata) else {}) or {},
+                    "content": ((texts[i] if texts and i < len(texts) else "") or "")[
+                        :10000
+                    ],
+                    "metadata": (metadata[i] if metadata and i < len(metadata) else {})
+                    or {},
                 },
             }
         )
@@ -174,7 +186,11 @@ async def add_many(
             json={"points": points},
         )
         if r.status_code not in (200, 201):
-            logger.warning("qdrant_ann_add_many_failed status=%d body=%s", r.status_code, r.text[:200])
+            logger.warning(
+                "qdrant_ann_add_many_failed status=%d body=%s",
+                r.status_code,
+                r.text[:200],
+            )
             return 0
         return len(points)
     except Exception as e:
@@ -210,7 +226,11 @@ async def search(
     try:
         r = await client.post(f"/collections/{collection}/points/search", json=payload)
         if r.status_code != 200:
-            logger.warning("qdrant_ann_search_failed status=%d body=%s", r.status_code, r.text[:200])
+            logger.warning(
+                "qdrant_ann_search_failed status=%d body=%s",
+                r.status_code,
+                r.text[:200],
+            )
             return []
         results: list[dict[str, Any]] = []
         for rank, point in enumerate(r.json().get("result", [])):

@@ -43,7 +43,7 @@ def resolve_service_url(key: str, docker: str, local: str) -> str:
 
     This mirrors ``app.rag.crawler._ensure_host_connectivity``: the RAG
     bridge (``scan_memory``, ``engine``, ``whale_indexer``) previously
-    hardcoded ``rmi-qdrant:6333`` / ``qwen3-embedder:8004`` defaults and
+    hardcoded ``rmi-qdrant:6334`` / ``qwen3-embedder:8004`` defaults and
     silently failed every host-side scan-to-RAG index (fail-open), leaving
     ``scanned_tokens`` empty.
     """
@@ -163,14 +163,14 @@ class Settings(BaseSettings):
     qdrant_url: str = Field(
         default_factory=lambda: resolve_service_url(
             "QDRANT_URL",
-            docker="http://rmi-qdrant:6333",
-            local="http://localhost:6333",
+            docker="http://rmi-qdrant:6334",
+            local="http://localhost:6334",
         ),
         description=(
             "Qdrant HTTP endpoint for RAG collections (scanned_tokens, "
             "whale_transfers, news_v2, ...). Set QDRANT_URL env var. Default "
             "auto-resolves: Docker-compose name inside the network, host-mapped "
-            "localhost:6333 on host-side systemd runs."
+            "localhost:6334 on host-side systemd runs."
         ),
     )
 
@@ -479,36 +479,71 @@ class Settings(BaseSettings):
         description="Ghost Admin API key. Set GHOST_ADMIN_API_KEY env var.",
     )
     # Cross-platform publishing
-    mirror_api_key: str = Field(default="", description="Mirror.xyz API key. Set MIRROR_API_KEY.")
-    paragraph_api_key: str = Field(default="", description="Paragraph.xyz API key. Set PARAGRAPH_API_KEY.")
-    medium_api_token: str = Field(default="", description="Medium API token. Set MEDIUM_API_TOKEN.")
-    medium_author_id: str = Field(default="", description="Medium author ID. Set MEDIUM_AUTHOR_ID.")
-    substack_session_id: str = Field(default="", description="Substack session cookie. Set SUBSTACK_SESSION_ID.")
-    substack_newsletter: str = Field(default="", description="Substack newsletter slug. Set SUBSTACK_NEWSLETTER.")
+    mirror_api_key: str = Field(
+        default="", description="Mirror.xyz API key. Set MIRROR_API_KEY."
+    )
+    paragraph_api_key: str = Field(
+        default="", description="Paragraph.xyz API key. Set PARAGRAPH_API_KEY."
+    )
+    medium_api_token: str = Field(
+        default="", description="Medium API token. Set MEDIUM_API_TOKEN."
+    )
+    medium_author_id: str = Field(
+        default="", description="Medium author ID. Set MEDIUM_AUTHOR_ID."
+    )
+    substack_session_id: str = Field(
+        default="", description="Substack session cookie. Set SUBSTACK_SESSION_ID."
+    )
+    substack_newsletter: str = Field(
+        default="", description="Substack newsletter slug. Set SUBSTACK_NEWSLETTER."
+    )
     # Nostr
-    nostr_private_key: str = Field(default="", description="Nostr nsec hex. Set NOSTR_PRIVATE_KEY.")
+    nostr_private_key: str = Field(
+        default="", description="Nostr nsec hex. Set NOSTR_PRIVATE_KEY."
+    )
     nostr_relays: str = Field(
-        default="wss://relay.damus.io,wss://relay.nostr.band", description="Nostr relays. Set NOSTR_RELAYS."
+        default="wss://relay.damus.io,wss://relay.nostr.band",
+        description="Nostr relays. Set NOSTR_RELAYS.",
     )
     # Farcaster
-    farcaster_api_key: str = Field(default="", description="Neynar API key. Set FARCASTER_API_KEY.")
-    farcaster_signer_uuid: str = Field(default="", description="Neynar signer UUID. Set FARCASTER_SIGNER_UUID.")
+    farcaster_api_key: str = Field(
+        default="", description="Neynar API key. Set FARCASTER_API_KEY."
+    )
+    farcaster_signer_uuid: str = Field(
+        default="", description="Neynar signer UUID. Set FARCASTER_SIGNER_UUID."
+    )
     # Bluesky
-    bluesky_identifier: str = Field(default="", description="Bluesky handle. Set BLUESKY_IDENTIFIER.")
-    bluesky_app_password: str = Field(default="", description="Bluesky app password. Set BLUESKY_APP_PASSWORD.")
+    bluesky_identifier: str = Field(
+        default="", description="Bluesky handle. Set BLUESKY_IDENTIFIER."
+    )
+    bluesky_app_password: str = Field(
+        default="", description="Bluesky app password. Set BLUESKY_APP_PASSWORD."
+    )
     # Mastodon
-    mastodon_access_token: str = Field(default="", description="Mastodon access token. Set MASTODON_ACCESS_TOKEN.")
-    mastodon_instance_url: str = Field(default="", description="Mastodon instance URL. Set MASTODON_INSTANCE_URL.")
+    mastodon_access_token: str = Field(
+        default="", description="Mastodon access token. Set MASTODON_ACCESS_TOKEN."
+    )
+    mastodon_instance_url: str = Field(
+        default="", description="Mastodon instance URL. Set MASTODON_INSTANCE_URL."
+    )
     # Email delivery
     newsletter_from_email: str = Field(
-        default="newsletter@rugmunch.io", description="From address for newsletters. Set NEWSLETTER_FROM_EMAIL."
+        default="newsletter@rugmunch.io",
+        description="From address for newsletters. Set NEWSLETTER_FROM_EMAIL.",
     )
-    postmark_api_key: str = Field(default="", description="Postmark server token. Set POSTMARK_API_KEY.")
-    mailgun_api_key: str = Field(default="", description="Mailgun API key. Set MAILGUN_API_KEY.")
-    mailgun_domain: str = Field(default="", description="Mailgun sending domain. Set MAILGUN_DOMAIN.")
+    postmark_api_key: str = Field(
+        default="", description="Postmark server token. Set POSTMARK_API_KEY."
+    )
+    mailgun_api_key: str = Field(
+        default="", description="Mailgun API key. Set MAILGUN_API_KEY."
+    )
+    mailgun_domain: str = Field(
+        default="", description="Mailgun sending domain. Set MAILGUN_DOMAIN."
+    )
     # Platform wallet (receives subscription payments)
     platform_wallet_address: str = Field(
-        default="", description="Platform wallet for subscription fees. Set PLATFORM_WALLET_ADDRESS."
+        default="",
+        description="Platform wallet for subscription fees. Set PLATFORM_WALLET_ADDRESS.",
     )
 
     # ── Embedder ────────────────────────────────────────────────────────
@@ -599,7 +634,11 @@ class Settings(BaseSettings):
             "dev-secret-CHANGE-ME",
             "dev-secret-please-set-JWT_SECRET-env-var-32chars",
         )
-        if not self.jwt_secret or self.jwt_secret in _dev_defaults or len(self.jwt_secret) < 32:
+        if (
+            not self.jwt_secret
+            or self.jwt_secret in _dev_defaults
+            or len(self.jwt_secret) < 32
+        ):
             raise ValueError(
                 "jwt_secret must be set to a secure random value (>=32 chars) in production. "
                 "Generate with: openssl rand -hex 32. "
