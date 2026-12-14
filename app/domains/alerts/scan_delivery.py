@@ -20,7 +20,11 @@ from app.core.channel_gate import is_live
 from app.core.logging import get_logger
 from app.domains.alerts.models import PlatformAlert
 from app.domains.alerts.publisher import CHANNEL_GATE_ROLE, SCAN_ALERT_CHANNELS
-from app.domains.alerts.telegram_transport import channel_ids_from_env, format_alert_message
+from app.domains.alerts.telegram_transport import (
+    channel_ids_from_env,
+    format_alert_message,
+)
+from app.domains.referral.links import affiliate_links
 from app.domains.telegram.alert_hooks import send_alert
 
 if TYPE_CHECKING:
@@ -50,6 +54,11 @@ async def deliver_scan_alert(row: Mapping[str, Any]) -> dict[str, Any]:
         source="scanner",
     )
     text = format_alert_message(alert)
+    links = affiliate_links(str(row.get("token_id") or ""), str(row.get("chain") or ""))
+    if links:
+        text += "\n" + " · ".join(
+            f'<a href="{link["url"]}">{link["label"]}</a>' for link in links
+        )
     result: dict[str, Any] = {
         "channel": channel,
         "role": role,
@@ -68,8 +77,12 @@ async def deliver_scan_alert(row: Mapping[str, Any]) -> dict[str, Any]:
     response = await send_alert(text, chat_id=str(chat_id), alert_type="scanner")
     delivered = next((r for r in response.get("results") or [] if r.get("ok")), None)
     if delivered is None:
-        result["error"] = response.get("error") or (response.get("results") or [{}])[0].get("error")
-        logger.warning("scan_delivery_failed", chan=channel, err=str(result["error"])[:120])
+        result["error"] = response.get("error") or (response.get("results") or [{}])[
+            0
+        ].get("error")
+        logger.warning(
+            "scan_delivery_failed", chan=channel, err=str(result["error"])[:120]
+        )
         return result
 
     message_id = delivered.get("message_id")

@@ -19,6 +19,7 @@ from __future__ import annotations
 import html
 from dataclasses import dataclass
 
+from app.domains.referral.links import affiliate_links
 from app.domains.telegram.scan_card_fields import (
     field,
     flags,
@@ -49,20 +50,36 @@ def esc(value: object) -> str:
 
 
 def _render(
-    result: dict, address: str, rows: list[tuple[str, str]], dropped: int, html_mode: bool
+    result: dict,
+    address: str,
+    rows: list[tuple[str, str]],
+    dropped: int,
+    html_mode: bool,
 ) -> str:
     """One renderer, two emitters — the plain-text path must mirror the HTML path."""
     escape = esc if html_mode else str
     bold = (lambda s: f"<b>{s}</b>") if html_mode else (lambda s: s)
     chain = str(result.get("chain", "unknown")).upper()
-    out = [bold(f"${escape(symbol(result, address))} · {escape(chain)} · {severity(result)}")]
+    out = [
+        bold(
+            f"${escape(symbol(result, address))} · {escape(chain)} · {severity(result)}"
+        )
+    ]
     out.append(f"<code>{escape(address)}</code>" if html_mode else address)
     out.append("")
-    out.extend(f"{bold(label + ':')} {escape(value)}" for label, value in verdict(result))
-    block = "\n".join(f"{name:<14}{escape(value)[:44]}" for name, value in metrics(result))
+    out.extend(
+        f"{bold(label + ':')} {escape(value)}" for label, value in verdict(result)
+    )
+    block = "\n".join(
+        f"{name:<14}{escape(value)[:44]}" for name, value in metrics(result)
+    )
     out.extend([f"<pre>{block}</pre>" if html_mode else block, bold("Flags")])
     out.extend(
-        (f"• [{escape(status)}] {escape(reason)[:120]}" if html_mode else f"- [{status}] {reason}")
+        (
+            f"• [{escape(status)}] {escape(reason)[:120]}"
+            if html_mode
+            else f"- [{status}] {reason}"
+        )
         for reason, status in rows
     )
     if not rows:
@@ -70,7 +87,19 @@ def _render(
     if dropped:
         out.append(f"… {dropped} more flag(s), see full report.")
     label, url = link(result, address)
-    out.extend(["", f'<a href="{escape(url)}">{label}</a>' if html_mode else f"{label}: {url}"])
+    out.extend(
+        ["", f'<a href="{escape(url)}">{label}</a>' if html_mode else f"{label}: {url}"]
+    )
+    chain_raw = str(result.get("chain", ""))
+    affiliates = affiliate_links(address, chain_raw)
+    if affiliates:
+        out.append("")
+        out.extend(
+            f'<a href="{escape(str(row["url"]))}">{escape(str(row["label"]))}</a>'
+            if html_mode
+            else f"{row['label']}: {row['url']}"
+            for row in affiliates
+        )
     return "\n".join(out)
 
 
@@ -86,7 +115,9 @@ def scan_card(token: object, max_chars: int = MAX_CHARS) -> ScanCard:
         field(
             result,
             "token_address",
-            default=field(result, "token", default=field(result, "address", default="unknown")),
+            default=field(
+                result, "token", default=field(result, "address", default="unknown")
+            ),
         )
     )
     full = flags(result)

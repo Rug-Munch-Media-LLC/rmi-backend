@@ -14,6 +14,7 @@ import httpx
 from fastapi import APIRouter, Query
 
 from app.core.logging import get_logger
+from app.domains.referral.links import affiliate_links
 
 logger = get_logger("token_page_router")
 
@@ -36,7 +37,9 @@ async def _fetch_dexscreener_pair(chain: str, address: str) -> dict[str, Any] | 
     return None
 
 
-async def _get_bbs_posts_for_token(token_address: str, limit: int = 10) -> list[dict[str, Any]]:
+async def _get_bbs_posts_for_token(
+    token_address: str, limit: int = 10
+) -> list[dict[str, Any]]:
     """Get recent BBS posts about a token by tag matching."""
     try:
         from app.bulletin_board.manager import BulletinBoardManager
@@ -162,6 +165,7 @@ async def token_page(
         "discussions": discussions,
         "discussion_count": len(discussions),
         "links": links,
+        "affiliate_links": affiliate_links(address, chain),
         "fetched_at": datetime.now(UTC).isoformat(),
     }
 

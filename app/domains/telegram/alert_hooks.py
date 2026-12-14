@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from app.core.logging import get_logger
+from app.domains.referral.links import affiliate_links
 
 logger = get_logger("alert_hooks")
 
@@ -84,7 +85,12 @@ def scanner_alerts_enabled() -> bool:
 
         return bool(settings.scanner_alerts_enabled)
     except Exception:
-        return os.getenv("SCANNER_ALERTS_ENABLED", "true").lower() not in ("0", "false", "no", "off")
+        return os.getenv("SCANNER_ALERTS_ENABLED", "true").lower() not in (
+            "0",
+            "false",
+            "no",
+            "off",
+        )
 
 
 def _is_severe_flag(flag: str) -> bool:
@@ -140,7 +146,9 @@ def _get_alert_targets() -> list[dict[str, str]]:
         pair = pair.strip()
         if ":" in pair:
             chat_id, alert_type = pair.split(":", 1)
-            targets.append({"chat_id": chat_id.strip(), "alert_type": alert_type.strip()})
+            targets.append(
+                {"chat_id": chat_id.strip(), "alert_type": alert_type.strip()}
+            )
         elif pair:
             targets.append({"chat_id": pair.strip(), "alert_type": "all"})
     return targets
@@ -167,12 +175,22 @@ async def send_alert(
     Returns:
         dict with success status and Telegram API response.
     """
-    token = bot_token or os.getenv(_BOT_TOKEN_ENV_KEY, "") or os.getenv("TELEGRAM_BOT_TOKEN", "")
+    token = (
+        bot_token
+        or os.getenv(_BOT_TOKEN_ENV_KEY, "")
+        or os.getenv("TELEGRAM_BOT_TOKEN", "")
+    )
     if not token:
-        logger.warning("alert_hooks.send_alert: no bot token configured (set BOT_TOKEN or TELEGRAM_BOT_TOKEN)")
+        logger.warning(
+            "alert_hooks.send_alert: no bot token configured (set BOT_TOKEN or TELEGRAM_BOT_TOKEN)"
+        )
         return {"ok": False, "error": "no_bot_token"}
 
-    targets = _get_alert_targets() if chat_id is None else [{"chat_id": chat_id, "alert_type": "all"}]
+    targets = (
+        _get_alert_targets()
+        if chat_id is None
+        else [{"chat_id": chat_id, "alert_type": "all"}]
+    )
 
     results: list[dict[str, Any]] = []
     async with httpx.AsyncClient(timeout=10) as client:
@@ -193,7 +211,11 @@ async def send_alert(
                 if payload.get("ok"):
                     sent = payload.get("result") or {}
                     results.append(
-                        {"ok": True, "chat_id": target["chat_id"], "message_id": sent.get("message_id")}
+                        {
+                            "ok": True,
+                            "chat_id": target["chat_id"],
+                            "message_id": sent.get("message_id"),
+                        }
                     )
                 else:
                     logger.warning(
@@ -201,10 +223,20 @@ async def send_alert(
                         target["chat_id"],
                         payload.get("description", "unknown"),
                     )
-                    results.append({"ok": False, "chat_id": target["chat_id"], "error": payload.get("description")})
+                    results.append(
+                        {
+                            "ok": False,
+                            "chat_id": target["chat_id"],
+                            "error": payload.get("description"),
+                        }
+                    )
             except httpx.HTTPError as e:
-                logger.warning("HTTP error sending alert to %s: %s", target["chat_id"], e)
-                results.append({"ok": False, "chat_id": target["chat_id"], "error": str(e)[:100]})
+                logger.warning(
+                    "HTTP error sending alert to %s: %s", target["chat_id"], e
+                )
+                results.append(
+                    {"ok": False, "chat_id": target["chat_id"], "error": str(e)[:100]}
+                )
 
     return {"ok": any(r["ok"] for r in results), "results": results}
 
@@ -220,35 +252,31 @@ async def send_scanner_alert(
 ) -> dict[str, Any]:
     """Convenience: format and send a scanner alert for a high-risk token.
 
-    Args:
-        token_address: The contract address.
-        chain: Blockchain name.
-        risk_score: 0-100 risk score.
-        threats: List of detected threat strings.
-        token_name: Token name.
-        token_symbol: Token symbol.
-        chat_id: Override target chat ID.
-
-    Returns:
-        dict from send_alert().
+    Args: token_address, chain, risk_score (0-100), threats, token_name,
+        token_symbol; chat_id overrides the target chat. Returns send_alert().
     """
     if not scanner_alerts_enabled():
         return {"ok": True, "skipped": "alerts_disabled"}
 
     # Numeric threshold, but always send when a severe red flag is present
     # (honeypot, rugpull indicator, liquidity issue) — see spec.
-    if not threats or (risk_score < 60 and not any(_is_severe_flag(t) for t in threats)):
+    if not threats or (
+        risk_score < 60 and not any(_is_severe_flag(t) for t in threats)
+    ):
         return {"ok": True, "skipped": "risk_below_threshold"}
 
     threat_list = "\n".join(f"🔴 {t}" for t in threats[:5])
+    venues = " · ".join(
+        f'<a href="{row["url"]}">{row["label"]}</a>'
+        for row in affiliate_links(token_address, chain)
+    )
     message = (
         f"🚨 <b>High-Risk Token Detected</b>\n\n"
         f"<b>{token_name}</b> ({token_symbol})\n"
         f"<code>{token_address}</code>\n"
         f"⛓️ {chain.capitalize()}\n\n"
-        f"⚠️ <b>Risk Score: {risk_score:.0f}%</b>\n\n"
-        f"{threat_list}\n\n"
-        f"🔍 Full report: https://rugmunch.io/scanner?token={token_address}&chain={chain}"
+        f"⚠️ <b>Risk Score: {risk_score:.0f}%</b>\n\n{threat_list}\n\n"
+        f"🔍 Full report: https://rugmunch.io/scanner?token={token_address}&chain={chain}\n{venues}"
     )
     return await send_alert(
         message=message,

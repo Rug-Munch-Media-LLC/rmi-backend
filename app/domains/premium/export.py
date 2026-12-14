@@ -16,6 +16,8 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from app.domains.referral.links import affiliate_links
+
 SCHEMA_VERSION = "premium.scan.v1"
 SIGNATURE_HEADER = "X-RMI-Signature"
 
@@ -76,6 +78,10 @@ def export_payload(
         "cohorts": rollup.get("cohorts") or {},
         "kol": rollup.get("kol") or [],
         "watch": {"watchers_n": watchers_n},
+        "affiliate_links": affiliate_links(
+            str(scan.get("token") or snapshot.get("token") or ""),
+            str(scan.get("chain") or snapshot.get("chain") or ""),
+        ),
         "snapshot": snapshot,
         "scanner": {
             "deployer_address": scan.get("deployer_address"),

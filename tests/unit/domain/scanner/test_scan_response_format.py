@@ -133,7 +133,9 @@ def test_format_includes_chain_aware_deep_links() -> None:
     assert "defined" in evm
     assert "geckoterminal" in evm
 
-    sol = _format_scan_response(_make_result(chain="solana", token_address="So1mint"))["deep_links"]
+    sol = _format_scan_response(_make_result(chain="solana", token_address="So1mint"))[
+        "deep_links"
+    ]
     assert "solscan" in sol
     assert "etherscan" not in sol
     assert "defined" not in sol  # defined.fi is EVM-only
@@ -161,6 +163,17 @@ def test_format_degrades_gracefully_without_engine_data() -> None:
     assert p2["deep_links"]["dexscreener"]  # links still render
     # sanity: rich result still parses
     assert p["status"] == "ok"
+
+
+def test_format_includes_chain_aware_affiliate_links() -> None:
+    """Every scan carries top-3 chain-aware venue links, no invented ?ref=."""
+    mint = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+    p = _format_scan_response(_make_result(chain="solana", token_address=mint))
+    rows = p["affiliate_links"]
+    assert [r["venue"] for r in rows] == ["gmgn", "jupiter", "padre"]
+    assert rows[0]["url"] == f"https://gmgn.ai/sol/token/rugmunch_{mint}"
+    assert "ref=" not in rows[1]["url"]
+    assert rows[2]["url"].endswith("?rk=crm")
 
 
 def test_deep_links_helper() -> None:

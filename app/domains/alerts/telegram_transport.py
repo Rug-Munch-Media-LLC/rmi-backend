@@ -50,6 +50,7 @@ from app.core.channels_registry import CHANNEL_ROLES, resolve_channel_id
 from app.core.logging import get_logger
 from app.domains.alerts.models import PlatformAlert
 from app.domains.alerts.publisher import CHANNEL_GATE_ROLE, route_alerts
+from app.domains.referral.links import affiliate_links
 from app.domains.telegram.headless import get_headless_client
 
 if TYPE_CHECKING:
@@ -185,8 +186,7 @@ def channel_ids_from_env(
     return ids
 
 
-#: Logical channel name → Telegram chat id (int or @-handle). Read once at
-#: import; override in tests / orchestrators before publishing if needed.
+#: Logical channel → Telegram chat id (int or @-handle), read once at import.
 CHANNEL_IDS: dict[str, int | str | None] = channel_ids_from_env()
 
 
@@ -207,11 +207,7 @@ def _truncate(text: str, limit: int) -> str:
 
 
 def format_alert_message(alert: PlatformAlert) -> str:
-    """Format a PlatformAlert as an HTML Telegram message.
-
-    Layout: bold title with severity emoji, body, then a meta line with
-    severity/category/token/chain/source, then any links.
-    """
+    """Format a PlatformAlert as HTML: title, body, meta, links, venue links."""
     severity = str(alert.severity)
     emoji = SEVERITY_EMOJI.get(severity, "⚪")
     lines = [f"<b>{emoji} {_esc(alert.title)}</b>"]
@@ -232,18 +228,27 @@ def format_alert_message(alert: PlatformAlert) -> str:
     for url in alert.urls:
         lines.append(f'🔗 <a href="{_esc_attr(url)}">{_esc(url)}</a>')
 
+    venues = affiliate_links(alert.token_address or "", alert.chain or "")
+    if alert.token_address and venues:
+        lines.append(
+            " · ".join(
+                f'<a href="{_esc_attr(r["url"])}">{_esc(r["label"])}</a>'
+                for r in venues
+            )
+        )
+
     return "\n".join(lines)
 
 
 def format_news_message(article: Mapping[str, Any]) -> str:
-    """Format a news article dict as an HTML Telegram message.
-
-    Accepts dicts with ``title``/``headline``, ``summary``/``body``/
-    ``description``, ``link``/``url``/``source_url`` and ``source``/
-    ``source_channel`` keys (NewsArticle model shape or JSON).
-    """
+    """Format a news dict as HTML (title/headline, summary/body, link/url/source_url, source)."""
     title = article.get("title") or article.get("headline") or "Untitled"
-    summary = article.get("summary") or article.get("body") or article.get("description") or ""
+    summary = (
+        article.get("summary")
+        or article.get("body")
+        or article.get("description")
+        or ""
+    )
     link = article.get("link") or article.get("url") or article.get("source_url") or ""
     source = article.get("source") or article.get("source_channel") or ""
 
@@ -279,7 +284,9 @@ async def _resolve_client(client: Any | None) -> Any:
     return client if client is not None else await get_headless_client()
 
 
-async def publish_routed(route_plan: list[dict[str, Any]], client: Any | None = None) -> dict[str, Any]:
+async def publish_routed(
+    route_plan: list[dict[str, Any]], client: Any | None = None
+) -> dict[str, Any]:
     """Execute a ``route_alerts`` plan against Telegram.
 
     Each plan entry's channel resolves through :data:`CHANNEL_IDS`; entries
@@ -304,13 +311,17 @@ async def publish_routed(route_plan: list[dict[str, Any]], client: Any | None = 
             continue
         if chat_id is None:
             skipped += len(alerts)
-            logger.warning("telegram_channel_skipped", chan=channel, reason="no_chat_id")
+            logger.warning(
+                "telegram_channel_skipped", chan=channel, reason="no_chat_id"
+            )
             continue
 
         for alert_dict in alerts:
             try:
                 alert = (
-                    alert_dict if isinstance(alert_dict, PlatformAlert) else PlatformAlert.model_validate(alert_dict)
+                    alert_dict
+                    if isinstance(alert_dict, PlatformAlert)
+                    else PlatformAlert.model_validate(alert_dict)
                 )
                 text = format_alert_message(alert)
                 ok = await transport.send_message(chat_id, text, parse_mode="html")
@@ -328,13 +339,17 @@ async def publish_routed(route_plan: list[dict[str, Any]], client: Any | None = 
     return {"sent": sent, "skipped": skipped, "errors": errors}
 
 
-async def publish_alert(alert: PlatformAlert, client: Any | None = None) -> dict[str, Any]:
+async def publish_alert(
+    alert: PlatformAlert, client: Any | None = None
+) -> dict[str, Any]:
     """Route a single alert through the default policies and publish it."""
     plan = route_alerts([alert])
     return await publish_routed(plan, client=client)
 
 
-async def publish_news_to_channel(articles: list[Mapping[str, Any]], client: Any | None = None) -> dict[str, Any]:
+async def publish_news_to_channel(
+    articles: list[Mapping[str, Any]], client: Any | None = None
+) -> dict[str, Any]:
     """Post news articles to the ``rmicryptonews`` channel, deduped.
 
     Duplicates are detected by ``content_hash`` (falling back to a hash of
@@ -342,7 +357,9 @@ async def publish_news_to_channel(articles: list[Mapping[str, Any]], client: Any
     """
     news_chat_id = CHANNEL_IDS.get("rmicryptonews")
     if news_chat_id is None:
-        logger.warning("telegram_news_channel_skipped", chan="rmicryptonews", reason="no_chat_id")
+        logger.warning(
+            "telegram_news_channel_skipped", chan="rmicryptonews", reason="no_chat_id"
+        )
         return {"sent": 0, "skipped": len(articles), "errors": []}
 
     transport = await _resolve_client(client)

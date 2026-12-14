@@ -1,7 +1,6 @@
 """Unified Scanner Router v3 - matches WalletScanner v3 fields.
-
-Dependency injection: ``UnifiedTokenScanner`` and ``UnifiedWalletScanner``
-are injected via ``Depends()`` so they can be mocked in tests.
+``UnifiedTokenScanner`` and ``UnifiedWalletScanner`` are injected via
+``Depends()`` so they can be mocked in tests.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ from app.config import settings
 from app.core.errors import AppError
 from app.core.internal_key import INTERNAL_API_KEY
 from app.core.logging import get_logger
+from app.domains.referral.links import affiliate_links
 from app.domains.scanner.read_side import fetch_read_side
 from app.features import get_token_scanner, get_wallet_scanner
 
@@ -50,7 +50,9 @@ class TokenScanRequest(BaseModel):
 
 class WalletScanRequest(BaseModel):
     address: str
-    chain: str = ""  # empty = auto-detect from address format (0x → ethereum, base58 → solana)
+    chain: str = (
+        ""  # empty = auto-detect from address format (0x → ethereum, base58 → solana)
+    )
 
 
 def _get_tier(request: Request) -> str:
@@ -161,7 +163,9 @@ def _serialize_rag_context(rag_ctx: Any) -> dict[str, Any] | None:
         return None
 
 
-async def _attach_rug_prediction(payload: dict[str, Any], scan_mode: str) -> dict[str, Any]:
+async def _attach_rug_prediction(
+    payload: dict[str, Any], scan_mode: str
+) -> dict[str, Any]:
     """Attach the AI rug prediction (``rug_pull_predictor`` tool) — fail-open.
 
     Only runs in advanced/deepscan mode where all 7 signal families
@@ -266,11 +270,17 @@ async def deepscan_token(
     admin_key = _get_admin_key(request)
     try:
         result = await scanner.scan(
-            address=body.address, chain=body.chain, tier="elite", admin_key=admin_key, scan_mode="advanced"
+            address=body.address,
+            chain=body.chain,
+            tier="elite",
+            admin_key=admin_key,
+            scan_mode="advanced",
         )
         payload = _format_scan_response(result, scan_mode="advanced")
         payload.update(await _enrich_token_metadata(body.chain, body.address))
-        return await _attach_rug_prediction(await _attach_ai_verdict(payload), "advanced")
+        return await _attach_rug_prediction(
+            await _attach_ai_verdict(payload), "advanced"
+        )
     except Exception as e:
         raise AppError(f"Deep scan failed: {str(e)[:200]}", status_code=500) from e
 
@@ -306,7 +316,9 @@ async def _run_scan(
                 payload["read_side_scan"] = read_side_data
         # DexScreener enrichment (icons/socials/dev info) — best-effort merge.
         payload.update(await _enrich_token_metadata(body.chain, body.address))
-        return await _attach_rug_prediction(await _attach_ai_verdict(payload), scan_mode)
+        return await _attach_rug_prediction(
+            await _attach_ai_verdict(payload), scan_mode
+        )
     except Exception as e:
         raise AppError(f"Scan failed: {str(e)[:200]}", status_code=500) from e
 
@@ -323,24 +335,36 @@ def _top_level_deployer(result: Any) -> dict[str, Any] | None:
     candidates: list[tuple[str, Any]] = []
     dev = getattr(result, "dev_reputation", None)
     if isinstance(dev, dict):
-        candidates.append(("dev_reputation", dev.get("deployer_address") or dev.get("address")))
+        candidates.append(
+            ("dev_reputation", dev.get("deployer_address") or dev.get("address"))
+        )
     sent = getattr(result, "sentinel", None)
     if isinstance(sent, dict):
         free = sent.get("free") if isinstance(sent.get("free"), dict) else {}
         dr = free.get("dev_reputation")
         if isinstance(dr, dict):
-            candidates.append(("dev_reputation", dr.get("deployer_address") or dr.get("address")))
+            candidates.append(
+                ("dev_reputation", dr.get("deployer_address") or dr.get("address"))
+            )
         mf = free.get("metadata_fingerprint")
         if isinstance(mf, dict):
             candidates.append(("metadata_fingerprint", mf.get("creator")))
     dp = getattr(result, "deep_profile", None)
     dpp = getattr(dp, "deployer_profile", None) if dp is not None else None
     if dpp is not None:
-        addr = getattr(dpp, "address", None) if not isinstance(dpp, dict) else dpp.get("address")
+        addr = (
+            getattr(dpp, "address", None)
+            if not isinstance(dpp, dict)
+            else dpp.get("address")
+        )
         candidates.append(("deployer_profile", addr))
     _empty = ("", "unknown", "null", "none", "0x", "0x0")
     for source, addr in candidates:
-        if isinstance(addr, str) and len(addr) >= 32 and addr.strip().lower() not in _empty:
+        if (
+            isinstance(addr, str)
+            and len(addr) >= 32
+            and addr.strip().lower() not in _empty
+        ):
             return {"address": addr.strip(), "source": source}
     return None
 
@@ -395,7 +419,9 @@ async def _enrich_token_metadata(chain: str, address: str) -> dict[str, Any]:
 
     try:
         async with httpx.AsyncClient(timeout=5) as client:
-            resp = await client.get(f"https://api.dexscreener.com/latest/dex/tokens/{address}")
+            resp = await client.get(
+                f"https://api.dexscreener.com/latest/dex/tokens/{address}"
+            )
             if resp.status_code == 200:
                 data = resp.json()
                 pairs = data.get("pairs") or []
@@ -405,7 +431,9 @@ async def _enrich_token_metadata(chain: str, address: str) -> dict[str, Any]:
                     socials = info.get("socials") or []
                     websites = info.get("websites") or []
                     social_by_type = {
-                        s.get("type", "").lower(): s.get("url", "") for s in socials if isinstance(s, dict)
+                        s.get("type", "").lower(): s.get("url", "")
+                        for s in socials
+                        if isinstance(s, dict)
                     }
                     return {
                         "token_icon": info.get("imageUrl", ""),
@@ -431,18 +459,24 @@ def _format_scan_response(result: Any, scan_mode: str = "basic") -> dict[str, An
     premium/SENTINEL modules that did not run (non-empty in basic mode).
     """
     # Track which sources were own data vs external API fallback
-    own_data_modules = sum(1 for s in result.enrichment_sources if "own" in s.split(":")[-1].lower())
+    own_data_modules = sum(
+        1 for s in result.enrichment_sources if "own" in s.split(":")[-1].lower()
+    )
     fallback_modules = sum(
         1
         for s in result.enrichment_sources
-        if "own" not in s.split(":")[-1].lower() and s.split(":")[-1] not in ("", "unknown")
+        if "own" not in s.split(":")[-1].lower()
+        and s.split(":")[-1] not in ("", "unknown")
     )
     total_with_source = len(result.enrichment_sources)
     fallback_used = total_with_source > 0 and fallback_modules >= own_data_modules
     deployer_top = _top_level_deployer(result)
     ran = set(result.modules_run or [])
-    modules_skipped = [m for m in ADVANCED_ONLY_MODULES if m not in ran] if scan_mode == "basic" else []
-
+    modules_skipped = (
+        [m for m in ADVANCED_ONLY_MODULES if m not in ran]
+        if scan_mode == "basic"
+        else []
+    )
     # ── Rich-output surfacing (2026-08-25 quality push — beat Phanes):
     # convenience top-level fields extracted from the engine payloads the
     # scan already computed. Everything here is own-data — nothing is
@@ -453,7 +487,11 @@ def _format_scan_response(result: Any, scan_mode: str = "basic") -> dict[str, An
     sent = result.sentinel if isinstance(result.sentinel, dict) else {}
     sent_free = sent.get("free") if isinstance(sent.get("free"), dict) else {}
     contract_authority = sent_free.get("contract_authority")
-    hc = result.holder_concentration if isinstance(result.holder_concentration, dict) else None
+    hc = (
+        result.holder_concentration
+        if isinstance(result.holder_concentration, dict)
+        else None
+    )
 
     # Bundler / bundled-buyer counts (own bundle + first-buyers engines).
     bundle_wallets = ba.get("bundle_wallets")
@@ -473,9 +511,15 @@ def _format_scan_response(result: Any, scan_mode: str = "basic") -> dict[str, An
     if bundler_count is None and isinstance(graph, dict) and graph.get("clusters"):
         bundler_count = int(graph["clusters"][0].get("size") or 0) or None
     buyers_list = fb.get("buyers") if isinstance(fb.get("buyers"), list) else []
-    bundled_buyers = sum(1 for b in buyers_list if isinstance(b, dict) and b.get("bundled"))
+    bundled_buyers = sum(
+        1 for b in buyers_list if isinstance(b, dict) and b.get("bundled")
+    )
     buyers_analyzed = fb.get("total_buyers") or len(buyers_list) or None
-    bundler_pct = round(bundled_buyers / buyers_analyzed * 100, 1) if buyers_analyzed and bundled_buyers else None
+    bundler_pct = (
+        round(bundled_buyers / buyers_analyzed * 100, 1)
+        if buyers_analyzed and bundled_buyers
+        else None
+    )
 
     # Holder count / supply — best-effort from engine payloads.
     holder_count = (hc or {}).get("total_holders")
@@ -571,6 +615,7 @@ def _format_scan_response(result: Any, scan_mode: str = "basic") -> dict[str, An
         if wm
         else None,
         "deep_links": _deep_links(result.token_address, result.chain),
+        "affiliate_links": affiliate_links(result.token_address, result.chain),
         "deployer_profile": (
             asdict(result.deep_profile.deployer_profile)
             if result.deep_profile
@@ -635,7 +680,9 @@ async def scan_wallet(
     chain = body.chain or _detect_chain(body.address)
 
     try:
-        result = await scanner.scan(address=body.address, chain=chain, tier=tier, admin_key=admin_key)
+        result = await scanner.scan(
+            address=body.address, chain=chain, tier=tier, admin_key=admin_key
+        )
         # Defense in depth: if a databus fetch still came back denied (e.g. bad
         # admin key), surface the gate instead of the zero-filled scan result.
         if result.data_gated:
@@ -679,7 +726,10 @@ async def scan_wallet(
 # while this module's main router prefix is /api/v2/scanner.
 
 
-@backtest_router.post("/api/v1/scanner/backtest", summary="Run scanner backtest against known rug/clean tokens")
+@backtest_router.post(
+    "/api/v1/scanner/backtest",
+    summary="Run scanner backtest against known rug/clean tokens",
+)
 async def scanner_backtest(_=Depends(_verify_admin_dep)) -> dict[str, Any]:
     """Run backtest using known rug/clean token datasets."""
     backtester_cls, known_rugs, known_clean = _load_backtest_components()
@@ -688,9 +738,21 @@ async def scanner_backtest(_=Depends(_verify_admin_dep)) -> dict[str, Any]:
         results = await backtester.run_backtest()
     except Exception as e:
         raise AppError(f"Backtest failed: {str(e)[:200]}", status_code=500) from e
-    matrix = {k: results[k] for k in ("true_positives", "false_positives", "false_negatives", "true_negatives")}
+    matrix = {
+        k: results[k]
+        for k in (
+            "true_positives",
+            "false_positives",
+            "false_negatives",
+            "true_negatives",
+        )
+    }
     return {
-        "metrics": {"precision": results.get("precision"), "recall": results.get("recall"), "f1": results.get("f1")},
+        "metrics": {
+            "precision": results.get("precision"),
+            "recall": results.get("recall"),
+            "f1": results.get("f1"),
+        },
         "confusion_matrix": matrix,
         **_rates(matrix),
         "sample_size": len(results.get("per_token_results", [])),
@@ -699,7 +761,9 @@ async def scanner_backtest(_=Depends(_verify_admin_dep)) -> dict[str, Any]:
     }
 
 
-@backtest_router.get("/api/v1/scanner/accuracy", summary="Get scanner accuracy stats from last backtest")
+@backtest_router.get(
+    "/api/v1/scanner/accuracy", summary="Get scanner accuracy stats from last backtest"
+)
 async def scanner_accuracy(_=Depends(_verify_admin_dep)) -> dict[str, Any]:
     """Get precision/recall/F1 from the last backtest run."""
     backtester_cls, known_rugs, known_clean = _load_backtest_components()
@@ -708,7 +772,15 @@ async def scanner_accuracy(_=Depends(_verify_admin_dep)) -> dict[str, Any]:
         results = await backtester.run_backtest()
     except Exception as e:
         raise AppError(f"Backtest failed: {str(e)[:200]}", status_code=500) from e
-    matrix = {k: results[k] for k in ("true_positives", "false_positives", "false_negatives", "true_negatives")}
+    matrix = {
+        k: results[k]
+        for k in (
+            "true_positives",
+            "false_positives",
+            "false_negatives",
+            "true_negatives",
+        )
+    }
     return {
         "metrics": {
             "precision": results.get("precision"),
