@@ -332,8 +332,8 @@ jobs:
       image: nikolaik/python-nodejs:python3.11-nodejs22
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
-    - name: Structure gate (<=200 firm, shrink-only allowlist)
-      run: python3 scripts/check-structure.py --repo . --scan-root app --scan-root src
+    - name: Structure gate (canonical R0 public surface, ccn, params)
+      run: python3 "${CANON_DIR:?}/scripts/quality_gate.py" --repo .
     - name: Monkeypatch ratchet (decrease-only)
       run: python3 scripts/check-monkeypatch.py --repo .
     - name: Antipattern ratchet (per-repo baseline)
