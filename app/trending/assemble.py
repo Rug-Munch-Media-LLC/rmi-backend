@@ -51,6 +51,9 @@ def _base_item(row: dict[str, Any]) -> dict[str, Any]:
     symbol = row.get("symbol") or None
     if not symbol:
         nulls["symbol"] = "not_in_token_meta_ref"
+    nulls.setdefault("website", "socials_not_indexed")
+    nulls.setdefault("twitter", "socials_not_indexed")
+    nulls.setdefault("telegram", "socials_not_indexed")
     nulls.setdefault("market_cap", "market_cap_not_indexed")
     nulls.setdefault("liquidity", "reserves_not_indexed")
     nulls.setdefault("bonding_progress", "not_a_launchpad_token")
@@ -71,6 +74,10 @@ def _base_item(row: dict[str, Any]) -> dict[str, Any]:
         "bonding_progress": None,
         "source": "dex_events",
         "icon_url": fallback_icon_url(row["chain"], row["token"]),
+        "icon_source": "fallback",
+        "website": None,
+        "twitter": None,
+        "telegram": None,
         "last_event_at": last_ts if isinstance(last_ts, datetime) else None,
         "null_reasons": nulls,
         "age_hours": _age_hours(row),
