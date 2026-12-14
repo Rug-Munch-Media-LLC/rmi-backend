@@ -1,0 +1,34 @@
+# SHRINK-ONLY ratchet for tests/test_scanner_adapter_gate.py
+#
+# Each line is a file under app/domains/scanners/ that is still a FULL COPY of the
+# canonical rugmunch_scanner detector of the same name, instead of a THIN ADAPTER.
+# The gate FAILS on any path NOT listed here, so new drift cannot land.
+# An entry may only be REMOVED (when the file becomes an adapter or is deleted).
+# Adding an entry to silence the gate is the violation this file prevents.
+#
+# Measured 2026-12-13: 31 shared filenames, 0 byte-identical, 31 divergent;
+# 6 were already adapters, 25 were full copies. See docs/SCANNER-ADAPTERS.md.
+app/domains/scanners/address_labeler.py
+app/domains/scanners/block_zero_sniper.py
+app/domains/scanners/bytecode_similarity.py
+app/domains/scanners/contract_diff.py
+app/domains/scanners/decompiler_analyzer.py
+app/domains/scanners/dev_reputation.py
+app/domains/scanners/exchange_funder.py
+app/domains/scanners/flash_loan_detector.py
+app/domains/scanners/gas_trace.py
+app/domains/scanners/governance_attack.py
+app/domains/scanners/guilt_association.py
+app/domains/scanners/holder_analyzer.py
+app/domains/scanners/liquidity_verifier.py
+app/domains/scanners/metadata_fingerprint.py
+app/domains/scanners/mev_detector.py
+app/domains/scanners/pump_dump_detector.py
+app/domains/scanners/pumpfun_analyzer.py
+app/domains/scanners/rag_citations.py
+app/domains/scanners/sentiment_analyzer.py
+app/domains/scanners/sleep_cycle_scanner.py
+app/domains/scanners/social_signals.py
+app/domains/scanners/social_velocity.py
+app/domains/scanners/static_analyzer.py
+app/domains/scanners/wash_trading.py
