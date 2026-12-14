@@ -59,18 +59,26 @@ def api() -> Iterator[tuple[TestClient, FakeStore]]:
 # ── allowlist ────────────────────────────────────────────────────────────
 
 
+def _expects_code(venue: dict[str, Any]) -> bool:
+    return (
+        venue.get("token_url") is None
+        and bool(venue.get("code"))
+        and venue["key"] != "jupiter"
+    )
+
+
+def _assert_partner_host(venue: dict[str, Any]) -> None:
+    url = resolve_partner_url(str(venue["key"]), "rugmunch")
+    expected_host = str(venue["entry_url"]).split("/")[2]
+    assert url.startswith("https://")
+    assert expected_host in url
+    if _expects_code(venue):
+        assert "rugmunch" in url
+
+
 def test_every_allowlisted_partner_resolves_to_its_own_https_host() -> None:
     for venue in VENUES:
-        url = resolve_partner_url(str(venue["key"]), "rugmunch")
-        assert url.startswith("https://")
-        expected_host = str(venue["entry_url"]).split("/")[2]
-        assert expected_host in url
-        if (
-            venue.get("token_url") is None
-            and venue.get("code")
-            and venue["key"] != "jupiter"
-        ):
-            assert "rugmunch" in url
+        _assert_partner_host(venue)
 
 
 def test_padre_token_url_uses_full_chain_slug_and_rk() -> None:
@@ -90,6 +98,12 @@ def test_jupiter_never_carries_invented_ref_query() -> None:
     assert "ref=" not in url
 
 
+def _assert_solana_ranks(rows: list[dict[str, Any]]) -> None:
+    assert [r["venue"] for r in rows] == ["gmgn", "jupiter", "padre"]
+    jupiter = rows[1]
+    assert jupiter["referral_account"] == "8ouwE3sx6im8pDVwKRZ6n2QNjZwLmrBQ1XTiHhsXge39"
+
+
 def test_affiliate_links_ranks_top_three_chain_aware() -> None:
     mint = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
     rows = affiliate_links(mint, "solana")
@@ -97,21 +111,28 @@ def test_affiliate_links_ranks_top_three_chain_aware() -> None:
     assert rows[0]["url"] == f"https://gmgn.ai/sol/token/rugmunch_{mint}"
     assert rows[1]["url"] == f"https://jup.ag/swap/SOL-{mint}"
     assert rows[1]["referral_account"] == "8ouwE3sx6im8pDVwKRZ6n2QNjZwLmrBQ1XTiHhsXge39"
+
+
+def test_affiliate_links_padre_token_route_is_ranked_third() -> None:
+    mint = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+    rows = affiliate_links(mint, "solana")
     assert rows[2]["url"] == f"https://trade.padre.gg/trade/solana/{mint}?rk=crm"
 
 
-def test_affiliate_links_bsc_and_hyperliquid_and_empty() -> None:
+def test_affiliate_links_bsc_ranks_chain_aware() -> None:
     evm = "0x9f8f72aa9304c8b593d555f12ef6589cc3a579a2"
     bsc = affiliate_links(evm, "bsc")
     assert [r["venue"] for r in bsc] == ["gmgn", "padre", "banana"]
     assert bsc[1]["url"].endswith(f"/trade/bsc/{evm}?rk=crm")
-    assert (
-        affiliate_links("", "hyperliquid")[0]["url"]
-        == "https://app.hyperliquid.xyz/join/rugmunch"
-    )
+    assert all("ref=" not in r["url"] for r in affiliate_links(evm, "ethereum"))
+
+
+def test_affiliate_links_hyperliquid_and_empty() -> None:
+    evm = "0x9f8f72aa9304c8b593d555f12ef6589cc3a579a2"
+    hyper = affiliate_links("", "hyperliquid")
+    assert hyper[0]["url"] == "https://app.hyperliquid.xyz/join/rugmunch"
     assert affiliate_links(evm, "unknown-chain") == []
     assert affiliate_links(evm, "bsc", limit=0) == []
-    assert all("ref=" not in r["url"] for r in affiliate_links(evm, "ethereum"))
 
 
 def test_unknown_partner_is_rejected() -> None:

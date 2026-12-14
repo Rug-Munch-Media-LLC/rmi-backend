@@ -35,3 +35,11 @@ rk=crm, Banana/Odin/Thor start codes, Hyperliquid rugmunch; no invented ?ref=).
 - Axiom remains `https://axiom.trade/?ref=crmuncher` (vendor-verified signup
   attribution, no token-specific URL); it ranks below token-specific venues.
 - Jupiter `referralAccount` is provided for Swap API callers, not embedded in a URL.
+
+## Structural gate fix (pre-push new-code)
+- Split `allowlist.py` into single-purpose modules (`allowlist_code`, `allowlist_surface`,
+  `allowlist_tier`, `allowlist_resolve`, `allowlist_errors`); `allowlist.py` is a re-export hub.
+- Extracted private helpers in `scan_delivery.py`, `telegram_transport.py`, `export.py`,
+  `delta.py`, `scan_card.py`; flattened test functions. No behaviour change.
+- `quality_gate --base c73b5bdb5 --mode new-code`: PASS (blocking 0).
+- `pytest ... -q`: 124 passed. `ruff check` on touched files: only pre-existing BLE001.

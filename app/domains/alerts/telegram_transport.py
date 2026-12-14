@@ -206,16 +206,8 @@ def _truncate(text: str, limit: int) -> str:
     return f"{text[: limit - 1]}…"
 
 
-def format_alert_message(alert: PlatformAlert) -> str:
-    """Format a PlatformAlert as HTML: title, body, meta, links, venue links."""
-    severity = str(alert.severity)
-    emoji = SEVERITY_EMOJI.get(severity, "⚪")
-    lines = [f"<b>{emoji} {_esc(alert.title)}</b>"]
-
-    if alert.body:
-        lines.append(_truncate(_esc(alert.body), _MAX_BODY_CHARS))
-
-    meta: list[str] = [f"Severity: {_esc(severity.upper())}"]
+def _alert_meta(alert: PlatformAlert) -> str:
+    meta: list[str] = [f"Severity: {_esc(str(alert.severity).upper())}"]
     meta.append(f"Category: {_esc(alert.category)}")
     if alert.token_address:
         meta.append(f"Token: <code>{_esc(alert.token_address)}</code>")
@@ -223,20 +215,31 @@ def format_alert_message(alert: PlatformAlert) -> str:
         meta.append(f"Chain: {_esc(alert.chain)}")
     if alert.source:
         meta.append(f"Source: {_esc(alert.source)}")
-    lines.append(" • ".join(meta))
+    return " • ".join(meta)
 
+
+def _alert_venue_line(alert: PlatformAlert) -> str | None:
+    venues = affiliate_links(alert.token_address or "", alert.chain or "")
+    if not (alert.token_address and venues):
+        return None
+    return " · ".join(
+        f'<a href="{_esc_attr(r["url"])}">{_esc(r["label"])}</a>' for r in venues
+    )
+
+
+def format_alert_message(alert: PlatformAlert) -> str:
+    """Format a PlatformAlert as HTML: title, body, meta, links, venue links."""
+    severity = str(alert.severity)
+    emoji = SEVERITY_EMOJI.get(severity, "⚪")
+    lines = [f"<b>{emoji} {_esc(alert.title)}</b>"]
+    if alert.body:
+        lines.append(_truncate(_esc(alert.body), _MAX_BODY_CHARS))
+    lines.append(_alert_meta(alert))
     for url in alert.urls:
         lines.append(f'🔗 <a href="{_esc_attr(url)}">{_esc(url)}</a>')
-
-    venues = affiliate_links(alert.token_address or "", alert.chain or "")
-    if alert.token_address and venues:
-        lines.append(
-            " · ".join(
-                f'<a href="{_esc_attr(r["url"])}">{_esc(r["label"])}</a>'
-                for r in venues
-            )
-        )
-
+    venue_line = _alert_venue_line(alert)
+    if venue_line:
+        lines.append(venue_line)
     return "\n".join(lines)
 
 

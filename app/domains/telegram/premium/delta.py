@@ -112,6 +112,27 @@ def alert_events(prev: CardData, curr: CardData) -> tuple[AlertEvent, ...]:
     return tuple(found[:MAX_EVENTS])
 
 
+def _event_lines(events: tuple[AlertEvent, ...]) -> list[str]:
+    if not events:
+        return [
+            "<b>No material change</b>",
+            "No cohort exit, bundle growth, LP or authority move since the last scan.",
+            "",
+        ]
+    out: list[str] = []
+    for event in events:
+        out += [f"<b>{escape(event.headline)}</b>", escape(event.detail), ""]
+    return out
+
+
+def _affiliate_toes(curr: CardData) -> list[str]:
+    toes = " · ".join(
+        f'<a href="{escape(str(r["url"]))}">{escape(str(r["label"]))}</a>'
+        for r in affiliate_links(curr.address, curr.chain)
+    )
+    return [toes] if toes else []
+
+
 def render_alert(
     curr: CardData, prev: CardData | None, max_chars: int = 4096
 ) -> RenderedCard:
@@ -126,22 +147,10 @@ def render_alert(
             "First scan for this token — nothing to compare, so nothing to alert on.",
             "",
         ]
-    elif events:
-        for event in events:
-            out += [f"<b>{escape(event.headline)}</b>", escape(event.detail), ""]
     else:
-        out += [
-            "<b>No material change</b>",
-            "No cohort exit, bundle growth, LP or authority move since the last scan.",
-            "",
-        ]
+        out += _event_lines(events)
     out += sections.block("link", curr, True)
-    toes = " · ".join(
-        f'<a href="{escape(str(r["url"]))}">{escape(str(r["label"]))}</a>'
-        for r in affiliate_links(curr.address, curr.chain)
-    )
-    if toes:
-        out += [toes]
+    out += _affiliate_toes(curr)
     out += ["<i>alert card · delta only</i>"]
     html = "\n".join(out).rstrip()
     text = _alert_text(curr, events)

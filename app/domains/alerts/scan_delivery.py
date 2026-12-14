@@ -33,17 +33,8 @@ if TYPE_CHECKING:
 logger = get_logger("alerts.scan_delivery")
 
 
-async def deliver_scan_alert(row: Mapping[str, Any]) -> dict[str, Any]:
-    """Post one ``alerts`` row to the single scan-alert target.
-
-    ``row`` is a persisted alert (the shape ``postgres_store`` writes). Returns
-    the resolved channel, whether the gate let it through, the Telegram
-    ``message_id`` and the ``t.me`` link; nothing is sent while the role is dry.
-    """
-    channel = next(iter(SCAN_ALERT_CHANNELS))
-    role = CHANNEL_GATE_ROLE[channel]
-    chat_id = channel_ids_from_env().get(channel)
-    alert = PlatformAlert(
+def _alert_from_row(row: Mapping[str, Any]) -> PlatformAlert:
+    return PlatformAlert(
         id=row.get("alert_id"),
         severity=row.get("severity") or "high",
         category="scanner",
@@ -53,13 +44,22 @@ async def deliver_scan_alert(row: Mapping[str, Any]) -> dict[str, Any]:
         chain=row.get("chain"),
         source="scanner",
     )
-    text = format_alert_message(alert)
-    links = affiliate_links(str(row.get("token_id") or ""), str(row.get("chain") or ""))
-    if links:
-        text += "\n" + " · ".join(
-            f'<a href="{link["url"]}">{link["label"]}</a>' for link in links
-        )
-    result: dict[str, Any] = {
+
+
+def _affiliate_suffix(token_id: str, chain: str) -> str:
+    links = affiliate_links(token_id, chain)
+    if not links:
+        return ""
+    rendered = " · ".join(
+        f'<a href="{link["url"]}">{link["label"]}</a>' for link in links
+    )
+    return "\n" + rendered
+
+
+def _delivery_result(
+    channel: str, role: str, chat_id: Any, text: str
+) -> dict[str, Any]:
+    return {
         "channel": channel,
         "role": role,
         "gate": f"RMI_CHANNEL_DRY_RUN_{role.upper()}",
@@ -70,27 +70,62 @@ async def deliver_scan_alert(row: Mapping[str, Any]) -> dict[str, Any]:
         "link": None,
         "text": text,
     }
-    if chat_id is None or not result["live"]:
-        logger.info("scan_delivery_skipped", chan=channel, live=result["live"])
-        return result
 
-    response = await send_alert(text, chat_id=str(chat_id), alert_type="scanner")
-    delivered = next((r for r in response.get("results") or [] if r.get("ok")), None)
+
+def _first_ok(response: Mapping[str, Any]) -> dict[str, Any] | None:
+    return next((r for r in response.get("results") or [] if r.get("ok")), None)
+
+
+def _error_of(response: Mapping[str, Any]) -> Any:
+    results = response.get("results") or [{}]
+    return response.get("error") or results[0].get("error")
+
+
+def _message_link(chat_id: Any, message_id: Any) -> str | None:
+    if not message_id:
+        return None
+    return f"https://t.me/{str(chat_id).lstrip('@')}/{message_id}"
+
+
+async def _deliver(
+    result: dict[str, Any], channel: str, chat_id: Any
+) -> dict[str, Any]:
+    response = await send_alert(
+        result["text"], chat_id=str(chat_id), alert_type="scanner"
+    )
+    delivered = _first_ok(response)
     if delivered is None:
-        result["error"] = response.get("error") or (response.get("results") or [{}])[
-            0
-        ].get("error")
+        result["error"] = _error_of(response)
         logger.warning(
             "scan_delivery_failed", chan=channel, err=str(result["error"])[:120]
         )
         return result
-
     message_id = delivered.get("message_id")
-    handle = str(chat_id).lstrip("@")
     result.update(
         sent=True,
         message_id=message_id,
-        link=f"https://t.me/{handle}/{message_id}" if message_id else None,
+        link=_message_link(chat_id, message_id),
     )
     logger.info("scan_delivery_sent", chan=channel, message_id=message_id)
     return result
+
+
+async def deliver_scan_alert(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Post one ``alerts`` row to the single scan-alert target.
+
+    ``row`` is a persisted alert (the shape ``postgres_store`` writes). Returns
+    the resolved channel, whether the gate let it through, the Telegram
+    ``message_id`` and the ``t.me`` link; nothing is sent while the role is dry.
+    """
+    channel = next(iter(SCAN_ALERT_CHANNELS))
+    role = CHANNEL_GATE_ROLE[channel]
+    chat_id = channel_ids_from_env().get(channel)
+    text = format_alert_message(_alert_from_row(row))
+    text += _affiliate_suffix(
+        str(row.get("token_id") or ""), str(row.get("chain") or "")
+    )
+    result = _delivery_result(channel, role, chat_id, text)
+    if chat_id is None or not result["live"]:
+        logger.info("scan_delivery_skipped", chan=channel, live=result["live"])
+        return result
+    return await _deliver(result, channel, chat_id)
