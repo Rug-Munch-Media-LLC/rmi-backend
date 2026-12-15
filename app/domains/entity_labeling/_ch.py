@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 _EVM_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _PREFIXED_EVM_RE = re.compile(r"^[a-z0-9]+_(0x[0-9a-fA-F]{40})$")
@@ -146,7 +149,10 @@ def _chain_aliases(ch: Any) -> dict[str, str]:
     """Load the canonical chain alias map; fall back to the documented set."""
     try:
         rows = _rows(ch, "SELECT alias, canonical FROM wallet_memory.chain_alias")
-    except Exception:  # noqa: BLE001 - driver errors vary; fallback map is intentional
+    except Exception:  # driver errors vary; fallback map is intentional
+        logger.warning(
+            "chain_alias table unavailable; using fallback map", exc_info=True
+        )
         rows = []
     mapping = dict(_FALLBACK_CHAINS)
     for alias, canonical in rows:

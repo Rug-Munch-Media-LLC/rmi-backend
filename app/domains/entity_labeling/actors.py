@@ -30,9 +30,9 @@ _LABELED_SQL = (
 
 def _index_labeled_rows(
     rows: list[Any], aliases: dict[str, str]
-) -> tuple[set[str], Counter]:
+) -> tuple[set[str], Counter[str]]:
     known: set[str] = set()
-    classes: Counter = Counter()
+    classes: Counter[str] = Counter()
     for address, chain_id, label_class, _entity_type in rows:
         known.add(_norm_address(str(address), str(chain_id), aliases))
         if label_class:
@@ -57,9 +57,9 @@ def _audit_sanctions(
     known_addrs: set[str],
     aliases: dict[str, str],
     limit: int,
-) -> tuple[Counter, Counter, list[dict[str, str]]]:
-    classified: Counter = Counter()
-    missing_by_chain: Counter = Counter()
+) -> tuple[Counter[str], Counter[str], list[dict[str, str]]]:
+    classified: Counter[str] = Counter()
+    missing_by_chain: Counter[str] = Counter()
     samples: list[dict[str, str]] = []
     for address, chain, name, program in sanctions_rows:
         canonical = _infer_chain(str(address), _norm_chain(str(chain), aliases))
@@ -76,9 +76,9 @@ def _audit_sanctions(
 
 def _summarize(
     sanctions_rows: list[Any],
-    classified: Counter,
-    labeled_classes: Counter,
-    missing_by_chain: Counter,
+    classified: Counter[str],
+    labeled_classes: Counter[str],
+    missing_by_chain: Counter[str],
     samples: list[dict[str, str]],
 ) -> dict[str, Any]:
     generic = int(classified.get("sanctioned", 0)) + int(

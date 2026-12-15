@@ -57,7 +57,14 @@ def _allow_global_rate_limits():
     from app.core.rate_limiter import UnifiedRateLimiter
 
     async def _allow(self, key, rate=1.0, burst=5.0, tokens=1.0):
-        return (True, {"X-RateLimit-Limit": int(burst), "X-RateLimit-Remaining": 1, "X-RateLimit-Reset": 0})
+        return (
+            True,
+            {
+                "X-RateLimit-Limit": int(burst),
+                "X-RateLimit-Remaining": 1,
+                "X-RateLimit-Reset": 0,
+            },
+        )
 
     with patch.object(UnifiedRateLimiter, "acquire", _allow):
         yield
@@ -97,7 +104,9 @@ def mock_scanner():
 
     scanner = AsyncMock()
 
-    async def fake_scan(address, chain="solana", tier="free", admin_key=None, scan_mode="advanced"):
+    async def fake_scan(
+        address, chain="solana", tier="free", admin_key=None, scan_mode="advanced"
+    ):
         return _make_scan_result(address, chain)
 
     scanner.scan = fake_scan
@@ -193,7 +202,10 @@ async def test_scanner_endpoint_public_without_auth(scanner_client):
     """POST /api/v2/scanner/token/scan is public (Tier 0) — no 401 without auth."""
     response = await scanner_client.post(
         "/api/v2/scanner/token/scan",
-        json={"address": "0x1234567890abcdef1234567890abcdef12345678", "chain": "ethereum"},
+        json={
+            "address": "0x1234567890abcdef1234567890abcdef12345678",
+            "chain": "ethereum",
+        },
     )
     assert response.status_code == 200, response.text
     assert "status" in response.json()
@@ -235,9 +247,15 @@ async def test_scanner_routes_public(scanner_client):
     """Scanner v2 router endpoints are public (Tier 0) — no auth required."""
     for endpoint in ("/api/v2/scanner/token/scan", "/api/v2/scanner/wallet/scan"):
         resp = await scanner_client.post(
-            endpoint, json={"address": "0x1234567890abcdef1234567890abcdef12345678", "chain": "ethereum"}
+            endpoint,
+            json={
+                "address": "0x1234567890abcdef1234567890abcdef12345678",
+                "chain": "ethereum",
+            },
         )
-        assert resp.status_code == 200, f"{endpoint} should be publicly accessible: {resp.text[:200]}"
+        assert resp.status_code == 200, (
+            f"{endpoint} should be publicly accessible: {resp.text[:200]}"
+        )
 
 
 @pytest.mark.asyncio
@@ -270,7 +288,9 @@ async def test_deep_intel_router_has_correct_prefix(app):
     )
     route_paths = {r.path for r in router.routes}
     for path in expected:
-        assert path in route_paths, f"Expected route {path} not found in deep intel router"
+        assert path in route_paths, (
+            f"Expected route {path} not found in deep intel router"
+        )
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -294,7 +314,9 @@ async def test_health_response_format(client):
     response = await client.get("/health")
     data = response.json()
     required_fields = {"status", "version", "uptime_seconds", "stores"}
-    assert required_fields.issubset(data.keys()), f"Missing fields: {required_fields - set(data.keys())}"
+    assert required_fields.issubset(data.keys()), (
+        f"Missing fields: {required_fields - set(data.keys())}"
+    )
     assert isinstance(data["version"], str)
     assert isinstance(data["uptime_seconds"], (int, float))
     assert isinstance(data["stores"], dict)
@@ -347,9 +369,13 @@ async def test_scanner_invalid_address_format_error(scanner_client):
         json={"address": "", "chain": "solana"},
         headers={"X-API-Key": "test-auth-token-32-chars-long!!"},
     )
-    # Should be a JSON response, not a crash or HTML error page
+    # Should be a JSON response, not a crash or HTML error page.
+    # 422 validation errors use RFC 7807 problem+json (app/core/problem_details.py),
+    # which is still a JSON media type.
     assert response.status_code in (200, 400, 403, 422, 500)
-    assert "application/json" in response.headers.get("content-type", "")
+    content_type = response.headers.get("content-type", "")
+    assert "json" in content_type, content_type
+    assert isinstance(response.json(), dict)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -418,9 +444,13 @@ async def test_cors_headers_on_options(app):
             },
         )
         # CORS headers present
-        assert "access-control-allow-origin" in response.headers or response.status_code in (
-            200,
-            400,
+        assert (
+            "access-control-allow-origin" in response.headers
+            or response.status_code
+            in (
+                200,
+                400,
+            )
         )
 
 
@@ -527,7 +557,9 @@ class TestTokenScanRequest:
     def test_chain_override(self):
         from app.routers.unified_scanner_router import TokenScanRequest
 
-        req = TokenScanRequest(address="0x1234567890abcdef1234567890abcdef12345678", chain="ethereum")
+        req = TokenScanRequest(
+            address="0x1234567890abcdef1234567890abcdef12345678", chain="ethereum"
+        )
         assert req.chain == "ethereum"
 
     def test_address_required(self):
