@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import escape
 
+from app.domains.referral.links import affiliate_links
 from app.domains.telegram.premium import sections
 from app.domains.telegram.premium.model import CardData, RenderedCard
 from app.domains.telegram.premium.numbers import money, move, pct, short, sol
@@ -34,11 +35,19 @@ class AlertEvent:
 def _cohort_exit(prev: CardData, curr: CardData) -> list[AlertEvent]:
     events = []
     for before, after in zip(prev.cohorts, curr.cohorts, strict=False):
-        if before.name != after.name or before.sold_pct is None or after.sold_pct is None:
+        if (
+            before.name != after.name
+            or before.sold_pct is None
+            or after.sold_pct is None
+        ):
             continue
         if after.sold_pct - before.sold_pct < COHORT_EXIT_PCT:
             continue
-        realised = f"est +{sol(after.realised_sol)} SOL realised · " if after.realised_sol else ""
+        realised = (
+            f"est +{sol(after.realised_sol)} SOL realised · "
+            if after.realised_sol
+            else ""
+        )
         events.append(
             AlertEvent(
                 f"{after.name} exited {pct(after.sold_pct)} of the bag",
@@ -83,7 +92,12 @@ def _top10(prev: CardData, curr: CardData) -> list[AlertEvent]:
     delta = curr.top10_pct - prev.top10_pct
     if abs(delta) < TOP10_SHIFT_PCT:
         return []
-    return [AlertEvent(f"Top-10 concentration {move(delta)}", f"now {pct(curr.top10_pct)} of supply")]
+    return [
+        AlertEvent(
+            f"Top-10 concentration {move(delta)}",
+            f"now {pct(curr.top10_pct)} of supply",
+        )
+    ]
 
 
 def alert_events(prev: CardData, curr: CardData) -> tuple[AlertEvent, ...]:
@@ -98,7 +112,30 @@ def alert_events(prev: CardData, curr: CardData) -> tuple[AlertEvent, ...]:
     return tuple(found[:MAX_EVENTS])
 
 
-def render_alert(curr: CardData, prev: CardData | None, max_chars: int = 4096) -> RenderedCard:
+def _event_lines(events: tuple[AlertEvent, ...]) -> list[str]:
+    if not events:
+        return [
+            "<b>No material change</b>",
+            "No cohort exit, bundle growth, LP or authority move since the last scan.",
+            "",
+        ]
+    out: list[str] = []
+    for event in events:
+        out += [f"<b>{escape(event.headline)}</b>", escape(event.detail), ""]
+    return out
+
+
+def _affiliate_toes(curr: CardData) -> list[str]:
+    toes = " · ".join(
+        f'<a href="{escape(str(r["url"]))}">{escape(str(r["label"]))}</a>'
+        for r in affiliate_links(curr.address, curr.chain)
+    )
+    return [toes] if toes else []
+
+
+def render_alert(
+    curr: CardData, prev: CardData | None, max_chars: int = 4096
+) -> RenderedCard:
     """Render the alert tier: delta plus one link to the full scan."""
     events = alert_events(prev, curr) if prev is not None else ()
     head = sections.block("header", curr, True)
@@ -110,16 +147,10 @@ def render_alert(curr: CardData, prev: CardData | None, max_chars: int = 4096) -
             "First scan for this token — nothing to compare, so nothing to alert on.",
             "",
         ]
-    elif events:
-        for event in events:
-            out += [f"<b>{escape(event.headline)}</b>", escape(event.detail), ""]
     else:
-        out += [
-            "<b>No material change</b>",
-            "No cohort exit, bundle growth, LP or authority move since the last scan.",
-            "",
-        ]
+        out += _event_lines(events)
     out += sections.block("link", curr, True)
+    out += _affiliate_toes(curr)
     out += ["<i>alert card · delta only</i>"]
     html = "\n".join(out).rstrip()
     text = _alert_text(curr, events)
@@ -135,5 +166,12 @@ def _alert_text(curr: CardData, events: tuple[AlertEvent, ...]) -> str:
         out += [event.headline, event.detail, ""]
     if not events:
         out += ["No material change since the last scan.", ""]
-    out += [f"{curr.link_label}: {curr.link_url}", "alert card · delta only"]
+    out += [
+        f"{curr.link_label}: {curr.link_url}",
+        " · ".join(
+            f"{r['label']}: {r['url']}"
+            for r in affiliate_links(curr.address, curr.chain)
+        ),
+        "alert card · delta only",
+    ]
     return "\n".join(out)

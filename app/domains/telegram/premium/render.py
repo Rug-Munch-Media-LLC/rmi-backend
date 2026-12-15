@@ -8,12 +8,30 @@ the header, verdict, core numbers and link survive every step.
 
 from __future__ import annotations
 
+from html import escape
+
+from app.domains.referral.links import affiliate_links
 from app.domains.telegram.premium import sections
 from app.domains.telegram.premium.model import CardData, RenderedCard
 from app.domains.telegram.premium.prune import prune_plan
 from app.domains.telegram.premium.tiers import tier as resolve_tier
 
 MAX_CHARS = 4096
+
+
+def _affiliates(d: CardData, html: bool, limit: int) -> list[str]:
+    """Top venue links for this token — one on free, top-3 on pro."""
+    rows = affiliate_links(d.address, d.chain, limit=limit)
+    if not rows:
+        return []
+    if html:
+        return [
+            " · ".join(
+                f'<a href="{escape(str(r["url"]))}">{escape(str(r["label"]))}</a>'
+                for r in rows
+            )
+        ]
+    return [" · ".join(f"{r['label']}: {r['url']}" for r in rows)]
 
 
 def _compose(d: CardData, names: tuple[str, ...], html: bool) -> str:
@@ -25,11 +43,16 @@ def _compose(d: CardData, names: tuple[str, ...], html: bool) -> str:
         if block:
             out.extend(block)
             out.append("")
+    if "link" in names:
+        out.extend(_affiliates(d, html, 3 if "legend" in names else 1))
     return "\n".join(out).rstrip()
 
 
 def render_card(
-    data: CardData, tier: str = "free", prev: CardData | None = None, max_chars: int = MAX_CHARS
+    data: CardData,
+    tier: str = "free",
+    prev: CardData | None = None,
+    max_chars: int = MAX_CHARS,
 ) -> RenderedCard:
     """Render ``data`` for a tier within the Telegram hard cap."""
     spec = resolve_tier(tier)
@@ -54,4 +77,6 @@ def render_card(
         body = _compose(current, names, True)
     if len(body) > max_chars:
         raise ValueError(f"card exceeds {max_chars} chars without losing the verdict")
-    return RenderedCard(html=body, text=_compose(current, names, False), pruned=tuple(applied))
+    return RenderedCard(
+        html=body, text=_compose(current, names, False), pruned=tuple(applied)
+    )

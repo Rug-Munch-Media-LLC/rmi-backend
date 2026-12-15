@@ -20,13 +20,94 @@ from app.core.channel_gate import is_live
 from app.core.logging import get_logger
 from app.domains.alerts.models import PlatformAlert
 from app.domains.alerts.publisher import CHANNEL_GATE_ROLE, SCAN_ALERT_CHANNELS
-from app.domains.alerts.telegram_transport import channel_ids_from_env, format_alert_message
+from app.domains.alerts.telegram_transport import (
+    channel_ids_from_env,
+    format_alert_message,
+)
+from app.domains.referral.links import affiliate_links
 from app.domains.telegram.alert_hooks import send_alert
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 logger = get_logger("alerts.scan_delivery")
+
+
+def _alert_from_row(row: Mapping[str, Any]) -> PlatformAlert:
+    return PlatformAlert(
+        id=row.get("alert_id"),
+        severity=row.get("severity") or "high",
+        category="scanner",
+        title=row.get("title") or "",
+        body=row.get("description") or "",
+        token_address=row.get("token_id"),
+        chain=row.get("chain"),
+        source="scanner",
+    )
+
+
+def _affiliate_suffix(token_id: str, chain: str) -> str:
+    links = affiliate_links(token_id, chain)
+    if not links:
+        return ""
+    rendered = " · ".join(
+        f'<a href="{link["url"]}">{link["label"]}</a>' for link in links
+    )
+    return "\n" + rendered
+
+
+def _delivery_result(
+    channel: str, role: str, chat_id: Any, text: str
+) -> dict[str, Any]:
+    return {
+        "channel": channel,
+        "role": role,
+        "gate": f"RMI_CHANNEL_DRY_RUN_{role.upper()}",
+        "chat_id": chat_id,
+        "live": is_live(role),
+        "sent": False,
+        "message_id": None,
+        "link": None,
+        "text": text,
+    }
+
+
+def _first_ok(response: Mapping[str, Any]) -> dict[str, Any] | None:
+    return next((r for r in response.get("results") or [] if r.get("ok")), None)
+
+
+def _error_of(response: Mapping[str, Any]) -> Any:
+    results = response.get("results") or [{}]
+    return response.get("error") or results[0].get("error")
+
+
+def _message_link(chat_id: Any, message_id: Any) -> str | None:
+    if not message_id:
+        return None
+    return f"https://t.me/{str(chat_id).lstrip('@')}/{message_id}"
+
+
+async def _deliver(
+    result: dict[str, Any], channel: str, chat_id: Any
+) -> dict[str, Any]:
+    response = await send_alert(
+        result["text"], chat_id=str(chat_id), alert_type="scanner"
+    )
+    delivered = _first_ok(response)
+    if delivered is None:
+        result["error"] = _error_of(response)
+        logger.warning(
+            "scan_delivery_failed", chan=channel, err=str(result["error"])[:120]
+        )
+        return result
+    message_id = delivered.get("message_id")
+    result.update(
+        sent=True,
+        message_id=message_id,
+        link=_message_link(chat_id, message_id),
+    )
+    logger.info("scan_delivery_sent", chan=channel, message_id=message_id)
+    return result
 
 
 async def deliver_scan_alert(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -39,45 +120,12 @@ async def deliver_scan_alert(row: Mapping[str, Any]) -> dict[str, Any]:
     channel = next(iter(SCAN_ALERT_CHANNELS))
     role = CHANNEL_GATE_ROLE[channel]
     chat_id = channel_ids_from_env().get(channel)
-    alert = PlatformAlert(
-        id=row.get("alert_id"),
-        severity=row.get("severity") or "high",
-        category="scanner",
-        title=row.get("title") or "",
-        body=row.get("description") or "",
-        token_address=row.get("token_id"),
-        chain=row.get("chain"),
-        source="scanner",
+    text = format_alert_message(_alert_from_row(row))
+    text += _affiliate_suffix(
+        str(row.get("token_id") or ""), str(row.get("chain") or "")
     )
-    text = format_alert_message(alert)
-    result: dict[str, Any] = {
-        "channel": channel,
-        "role": role,
-        "gate": f"RMI_CHANNEL_DRY_RUN_{role.upper()}",
-        "chat_id": chat_id,
-        "live": is_live(role),
-        "sent": False,
-        "message_id": None,
-        "link": None,
-        "text": text,
-    }
+    result = _delivery_result(channel, role, chat_id, text)
     if chat_id is None or not result["live"]:
         logger.info("scan_delivery_skipped", chan=channel, live=result["live"])
         return result
-
-    response = await send_alert(text, chat_id=str(chat_id), alert_type="scanner")
-    delivered = next((r for r in response.get("results") or [] if r.get("ok")), None)
-    if delivered is None:
-        result["error"] = response.get("error") or (response.get("results") or [{}])[0].get("error")
-        logger.warning("scan_delivery_failed", chan=channel, err=str(result["error"])[:120])
-        return result
-
-    message_id = delivered.get("message_id")
-    handle = str(chat_id).lstrip("@")
-    result.update(
-        sent=True,
-        message_id=message_id,
-        link=f"https://t.me/{handle}/{message_id}" if message_id else None,
-    )
-    logger.info("scan_delivery_sent", chan=channel, message_id=message_id)
-    return result
+    return await _deliver(result, channel, chat_id)

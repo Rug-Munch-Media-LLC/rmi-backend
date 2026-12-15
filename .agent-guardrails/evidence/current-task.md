@@ -1,50 +1,45 @@
 # Current task evidence
 
 ## Task
-Restore the adminbot command picker, native menu routing, and read-only AI bridge without changing the existing owner gate or tooled `/oc` confirmation flow.
+Finish the top-3 affiliate link system for scan outputs and API responses
+(chain-aware venues; Jupiter referralAccount, GMGN rugmunch_<mint>, Padre
+rk=crm, Banana/Odin/Thor start codes, Hyperliquid rugmunch; no invented ?ref=).
 
 ## Files in scope
-- `app/domains/telegram/adminbot/bot.py`
-- `app/domains/telegram/adminbot/admin_ai.py`
-- `app/domains/telegram/adminbot/owner_persona.py`
-- `app/domains/telegram/adminbot/tg_menu.py`
-- `app/domains/telegram/adminbot/tg_menu_handlers.py`
-- `app/domains/telegram/adminbot/chat/register.py`
-- `app/domains/telegram/adminbot/chat/on_text_handler.py`
-- `tests/domains/test_adminbot_owner_persona.py`
-- `tests/unit/adminbot_chat/test_menu_ai_contracts.py`
+- `app/domains/referral/constants.py` (VENUES table, Padre full-chain slug)
+- `app/domains/referral/allowlist.py` (token/chain validation, token URLs)
+- `app/domains/referral/links.py` (new, one public function `affiliate_links`)
+- `app/routers/unified_scanner_router.py` (`_format_scan_response`)
+- `app/routers/token_page.py`
+- `app/routers/bot_api.py`
+- `app/domains/telegram/scan_card.py`
+- `app/domains/telegram/alert_hooks.py`
+- `app/domains/telegram/premium/render.py`, `premium/delta.py`
+- `app/domains/alerts/scan_delivery.py`, `alerts/telegram_transport.py`
+- `app/domains/premium/export.py`
+- `tests/domains/referral/test_referral_attribution.py`
+- `tests/unit/domain/scanner/test_scan_response_format.py`
 
 ## Commands and results
-- `pyright` on the changed adminbot modules: **0 errors**.
-- `ruff check` on the changed modules and tests: **passed**.
-- `pytest tests/domains/test_adminbot_owner_persona.py tests/unit/domain/test_adminbot_callbacks_routing.py tests/unit/adminbot_chat/test_menu_ai_contracts.py -q`: **124 passed**.
-- Direct OpenCode smoke test through `admin_ai.run_opencode`: returned `OK`.
-- `rmiadminbot.service`: active after restart; journal reports `Telegram command menu published: 27 commands`.
-- Telegram `getMyCommands`: 27 curated commands returned.
-- Queue cleanup: 9,426 exploit-alert messages removed after backup; `rag:telegram_queue=0`.
-- `npx agent-guardrails check --base-ref HEAD~1 --review --commands-run ...`: **95/100, passed** with one non-blocking state-management complexity warning.
-- Task contract was revised to include the two chat type-annotation files and the persona test.
-
-## Security and performance notes
-- Existing owner-only decorators and DM gate remain in force.
-- Tooled `/oc` still requires explicit confirmation; `/ai` uses the read-only `plan` agent.
-- The menu runs commands asynchronously with a bounded timeout and does not grant the generic dispatcher ownership of native menu callbacks.
-- No new dependency or public API was added.
-
-## Continuity and rollback
-- Reused the existing command handler, callback dispatcher, `admin_ai`, and Telegram `Application` patterns.
-- Rollback is the single commit `127e9ce0` (local source); the live service can be rolled back by restarting the prior image/source revision.
-- The exploit queue backup is outside the repository and contains only the pre-cleanup alert payloads.
+- `python3 scripts/quality_gate.py --repo . --mode new-code --base HEAD`: PASS (blocking 0)
+- `python3 scripts/check-structure.py --repo .`: PASS
+- `python3 scripts/check-antipatterns.py --repo .`: PASS
+- `python3 scripts/check-monkeypatch.py --repo .`: PASS
+- `pytest tests/domains/referral tests/unit/domains/test_premium_scan_card.py tests/unit/domains/premium tests/unit/domain/scanner/test_scan_response_format.py tests/unit/core/test_scan_delivery.py tests/test_telegram_transport.py -q`: 122 passed
+- `ruff check` on changed files: no new findings over HEAD baseline
+- Rendered sample (SOL mint 7xKX…): GMGN `https://gmgn.ai/sol/token/rugmunch_<mint>`,
+  Jupiter `https://jup.ag/swap/SOL-<mint>` + `referral_account`, Padre
+  `https://trade.padre.gg/trade/solana/<mint>?rk=crm`
 
 ## Residual risk
-- The Dockerized backend image was not rebuilt in this task because BuildKit/Buildx is unavailable; the host-based adminbot service is the deployed surface for these changes.
-- The separate Qdrant schema mismatch for `newsletters` and `podcast_episodes` remains outside this task.
+- Axiom remains `https://axiom.trade/?ref=crmuncher` (vendor-verified signup
+  attribution, no token-specific URL); it ranks below token-specific venues.
+- Jupiter `referralAccount` is provided for Swap API callers, not embedded in a URL.
 
-## GetXAPI follow-up
-- Replaced the active ApiPass X reads with cached GetXAPI profile/tweet reads.
-- ApiPass is disabled with `RMI_APIPASS_MAX_CALLS_PER_HOUR=0`.
-- GetXAPI profile smoke test returned HTTP 200 with valid profile data.
-- Single-flight X-ingest lock verified: one Gunicorn worker starts the loop, other workers skip.
-- GetXAPI/X-ingest focused suite: **15 passed**.
-- `npx agent-guardrails check --base-ref 4a0cb7cc --review ...`: **100/100, safe-to-deploy**.
-- GetXAPI migration and single-flight lock are pushed to Forgejo and Codeberg.
+## Structural gate fix (pre-push new-code)
+- Split `allowlist.py` into single-purpose modules (`allowlist_code`, `allowlist_surface`,
+  `allowlist_tier`, `allowlist_resolve`, `allowlist_errors`); `allowlist.py` is a re-export hub.
+- Extracted private helpers in `scan_delivery.py`, `telegram_transport.py`, `export.py`,
+  `delta.py`, `scan_card.py`; flattened test functions. No behaviour change.
+- `quality_gate --base c73b5bdb5 --mode new-code`: PASS (blocking 0).
+- `pytest ... -q`: 124 passed. `ruff check` on touched files: only pre-existing BLE001.

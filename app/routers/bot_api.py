@@ -24,7 +24,13 @@ from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger
 from app.core.redis import get_redis_async
-from app.llm_config import get_cheap_fallback_config, get_hf_config, get_long_config, get_snappy_config
+from app.domains.referral.links import affiliate_links
+from app.llm_config import (
+    get_cheap_fallback_config,
+    get_hf_config,
+    get_long_config,
+    get_snappy_config,
+)
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api/v1/bot", tags=["bot"])
@@ -36,13 +42,19 @@ BOT_CACHE_TTL = 60  # 1 minute for bot requests
 
 
 class BotScanRequest(BaseModel):
-    address: str = Field(..., min_length=32, max_length=64, description="Token contract address")
-    chain: str = Field(default="solana", description="Blockchain (solana, ethereum, bsc, polygon)")
+    address: str = Field(
+        ..., min_length=32, max_length=64, description="Token contract address"
+    )
+    chain: str = Field(
+        default="solana", description="Blockchain (solana, ethereum, bsc, polygon)"
+    )
 
 
 class BotAskRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=500, description="Crypto question")
-    user_id: str = Field(default="telegram", description="Telegram user ID for rate limiting")
+    user_id: str = Field(
+        default="telegram", description="Telegram user ID for rate limiting"
+    )
 
 
 # ── Helpers ──
@@ -168,7 +180,10 @@ async def bot_health() -> dict[str, Any]:
     try:
         import app.domains.scanner.whale_flow_enrich  # noqa: F401 — importability check
 
-        services["whales"] = {"status": "ok", "endpoints": ["/api/v1/whales/flow", "/api/v1/whales/signals"]}
+        services["whales"] = {
+            "status": "ok",
+            "endpoints": ["/api/v1/whales/flow", "/api/v1/whales/signals"],
+        }
     except Exception as e:  # graceful degradation contract
         logger.warning("bot_health_whales_failed: %s", str(e)[:120])
         services["whales"] = {"status": "degraded"}
@@ -205,18 +220,21 @@ async def bot_scan(req: BotScanRequest) -> dict[str, Any]:
             "liquidity_usd": cached.get("liquidity_usd", 0),
             "holders": cached.get("total_holders", cached.get("holder_count", 0)),
             "deployer_funded_by": cached.get("deployer_funded_by", "unknown"),
-            "is_honeypot": cached.get("is_honeypot", cached.get("is_potential_honeypot", False)),
+            "is_honeypot": cached.get(
+                "is_honeypot", cached.get("is_potential_honeypot", False)
+            ),
             "is_mintable": cached.get("is_mintable", False),
-            "is_renounced": cached.get("is_renounced", cached.get("is_mint_revoked", False)),
+            "is_renounced": cached.get(
+                "is_renounced", cached.get("is_mint_revoked", False)
+            ),
             "scam_probability": cached.get("scam_probability", 0),
             "top_holders": (cached.get("top_holders") or [])[:5],
             "summary": cached.get("analysis_summary", cached.get("summary", "")),
             "scanned_at": cached.get("scanned_at", ""),
+            "affiliate_links": affiliate_links(address, chain),
         }
-
-    # Fallback to DexScreener
     data = await _quick_scan_fallback(chain, address)
-    return {"cached": False, **data}
+    return {"cached": False, **data, "affiliate_links": affiliate_links(address, chain)}
 
 
 @router.post("/ask")
@@ -242,7 +260,10 @@ async def bot_ask(req: BotAskRequest) -> dict[str, Any]:
     chain: list[tuple[str, dict[str, Any]]] = [
         ("snappy", get_snappy_config()),
         ("long", get_long_config()),
-        ("huggingface", get_hf_config()),  # free HF Inference tier (same setup as telegram)
+        (
+            "huggingface",
+            get_hf_config(),
+        ),  # free HF Inference tier (same setup as telegram)
         ("fallback", get_cheap_fallback_config()),
     ]
     for provider, config in chain:
@@ -288,9 +309,18 @@ async def bot_pulse(refresh: bool = Query(default=False)) -> dict[str, Any]:
                 if cached:
                     return json.loads(cached)
         except Exception as sh_exc:
-            logger.warning("silent_failure_bot_pulse", handler="bot_pulse", error=str(sh_exc))
+            logger.warning(
+                "silent_failure_bot_pulse", handler="bot_pulse", error=str(sh_exc)
+            )
 
-    data: dict[str, Any] = {"btc": {}, "eth": {}, "sol": {}, "fear_greed": {}, "top_movers": [], "updated_at": ""}
+    data: dict[str, Any] = {
+        "btc": {},
+        "eth": {},
+        "sol": {},
+        "fear_greed": {},
+        "top_movers": [],
+        "updated_at": "",
+    }
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
@@ -366,6 +396,8 @@ async def bot_pulse(refresh: bool = Query(default=False)) -> dict[str, Any]:
         if r:
             await r.setex("bot:pulse:v1", BOT_CACHE_TTL, json.dumps(data))
     except Exception as sh_exc:
-        logger.warning("silent_failure_bot_pulse", handler="bot_pulse", error=str(sh_exc))
+        logger.warning(
+            "silent_failure_bot_pulse", handler="bot_pulse", error=str(sh_exc)
+        )
 
     return data
