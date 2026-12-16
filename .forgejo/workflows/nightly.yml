@@ -48,7 +48,7 @@ jobs:
         run: |
           apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl gcc libpq-dev
           rm -rf /var/lib/apt/lists/*
-          pip install pre-commit ruff mypy pytest
+          pip install pre-commit ruff==0.15.16 mypy==2.4.1 pytest
           # App deps: the pytest/mypy hooks analyze real modules.
           pip install -e .
       - name: Run ALL pre-commit hooks on all files
@@ -345,7 +345,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install import-linter
-        run: pip install import-linter
+        run: pip install import-linter==2.15
       - name: Enforce architectural contracts
         run: lint-imports --config .importlinter
 
@@ -359,7 +359,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install bandit
-        run: pip install bandit
+        run: pip install bandit==1.9.4
       - name: Bandit SAST scan (ratchet, baseline 47)
         # B608 SQL-string warnings (40) are the bulk — mostly constant-built
         # SQL; triage before tightening. Blocks REGRESSIONS meanwhile.
@@ -586,7 +586,7 @@ jobs:
           echo "$HOME/.local/bin" >> $GITHUB_PATH
           uv python install 3.11 && uv venv --python 3.11 .venv
           uv pip install --python .venv/bin/python -r requirements.txt
-          uv pip install --python .venv/bin/python -e ".[dev]" mutmut
+          uv pip install --python .venv/bin/python -e ".[dev]" mutmut==3.6.0
       - name: Mutation testing (scoped to app/core)
         run: source .venv/bin/activate && mutmut run --paths-to-mutate app/core/ --test-timeout 10 || echo "Mutation score noted (non-blocking)"
       - uses: actions/upload-artifact@v5.0.0
@@ -615,7 +615,7 @@ jobs:
           echo "$HOME/.local/bin" >> $GITHUB_PATH
           uv python install 3.11 && uv venv --python 3.11 .venv
           uv pip install --python .venv/bin/python -r requirements.txt
-          uv pip install --python .venv/bin/python mutmut
+          uv pip install --python .venv/bin/python mutmut==3.6.0
           # Install crucible if available
           pip install crucible-harden 2>/dev/null || echo "Crucible not on PyPI yet — gate runs mutmut directly"
       - name: Crucible mutation gate (score only, no AI)
@@ -697,7 +697,7 @@ jobs:
         run: |
           apt-get update && apt-get install -y --no-install-recommends gcc libpq-dev curl git ca-certificates
           rm -rf /var/lib/apt/lists/*
-          pip install pip-audit
+          pip install pip-audit==2.10.1
           pip install -r requirements.txt
       - name: Run pip-audit (blocking on HIGH/CRITICAL)
         run: |
@@ -1114,6 +1114,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Schemathesis property-based API fuzzing (live OpenAPI)
         run: |
-          pip install schemathesis
+          pip install schemathesis==3.39.16
           st run --url "${SCHEMA_URL:-http://rmi-backend:8000/openapi.json}" --checks all --max-examples 50 || echo "::warning::API contract violations found"
 

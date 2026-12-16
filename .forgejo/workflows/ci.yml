@@ -286,7 +286,7 @@ jobs:
         # uv resolves this in seconds; pip's resolver spent ~40 s here.
         curl -LsSf https://astral.sh/uv/install.sh | sh
         export PATH="$HOME/.local/bin:$PATH"
-        uv pip install --system semgrep
+        uv pip install --system "semgrep==1.189.0"
         semgrep --version
 
     - name: Semgrep SAST scan (community rules)
