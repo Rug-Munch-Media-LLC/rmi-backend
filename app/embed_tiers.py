@@ -1,39 +1,30 @@
-"""Embedding Quality Tiers — Qwen3 4B single-tier era (2026-08-29 final).
+"""Embedding Quality Tiers — hosted Qwen3-Embedding-8B (SiliconFlow).
 
-Self-hosted Qwen3 on the CPU server, with an OpenRouter paid backup.
-Gemini is NOT part of this system (never an option).
-
-2026-08-29 CONSOLIDATION: the 0.6B fast tier (:8007) is RETIRED. The
-``deep``/``fast`` vocabulary is kept for API compatibility; every tier
-now routes through the canonical 4B lane. All vectors live in the same
-Qwen3-Embedding-4B space — no cross-model mismatch is possible.
+The only embed lane is the hosted SiliconFlow Qwen3-Embedding-8B (4096-dim);
+there are no local embed lanes and no 4B model. OpenRouter paid 8B is the
+backup; the free 1024-dim LFM lane is below the 4096 collection contract.
 
 Tiers
 -----
-deep  — Qwen3-Embedding-4B local (:8004). Corpus search queries +
-        ingestion + anything feeding Qdrant collections. The ONLY tier
-        allowed to touch corpus vector spaces.
-        Fallback ladder: local 4B → OpenRouter ``qwen/qwen3-embedding-8b``
-        (PAID backup account — heavier docs, higher detail; native 4096d,
-        truncated to the 2560d contract by normalize_dims) →
-        OpenRouter ``liquid/lfm-2.5-embedding-350m:free`` (MAIN account
-        free tier, native 1024-dim — BELOW the 2560 collection contract,
-        so it is dropped by the min-dims guard and only ever a last resort
-        for non-corpus utility tasks).
+deep  — hosted Qwen3-Embedding-8B (SiliconFlow, 4096-dim). Corpus search
+        queries + ingestion + anything feeding Qdrant collections. The ONLY
+        tier allowed to touch corpus vector spaces.
+        Fallback ladder: SiliconFlow 8B -> OpenRouter ``qwen/qwen3-embedding-8b``
+        (paid backup account; native 4096d) -> OpenRouter
+        ``liquid/lfm-2.5-embedding-350m:free`` (1024-dim - dropped by the
+        min-dims guard, only ever a last resort for non-corpus utility tasks).
 
-fast  — Alias of deep (2026-08-29): utility jobs (near-duplicate
-        detection, clustering, cache keys, internal similarity tools)
-        map here, but resolve to the same Qwen3-Embedding-4B lane as
-        deep. There is no separate fast model anymore.
+fast  — Alias of deep: utility jobs (near-duplicate detection, clustering,
+        cache keys, internal similarity tools) map here but resolve to the
+        same Qwen3-Embedding-8B lane. There is no separate fast model.
 
 Gemini is NOT part of this system. Never was an option.
 
 Dims
 ----
-All Qdrant collections run 2560-dim (Unity vector size — verified live
-2026-08-29 on every rmi-qdrant-v2 collection). The 4B model serves native
-2560-dim vectors. :meth:`normalize_dims` enforces the collection dim on
-every vector that passes through, so any provider output dim is handled.
+All Qdrant collections run 4096-dim (verified 2026-12-20 on rmi-qdrant-v2:
+67 of 69 collections are 4096-d). :meth:`normalize_dims` enforces the
+collection dim on every vector that passes through.
 """
 
 from __future__ import annotations
@@ -42,23 +33,35 @@ import math
 from typing import Final
 
 # ── Collection contract ────────────────────────────────────────────────
-COLLECTION_DIM: Final = 2560
+COLLECTION_DIM: Final = 4096
 
 # ── Tier → allowed provider ids (must match rate_limiter PROVIDERS) ───
 # 2026-08-29 consolidation: the 0.6B fast tier (:8007) is retired. Every
-# tier resolves to the canonical 4B lane (local :8004 first, then the
-# OpenRouter fallbacks) — all vectors live in the same 4B space.
+# tier resolves to the hosted 8B lane (SiliconFlow first, then the
+# OpenRouter fallbacks) — all vectors live in the same 4096-d space.
 TIER_PROVIDERS: dict[str, set[str]] = {
-    "deep": {"qwen3_4b_local", "qwen3_8b_openrouter_paid", "qwen3_free_openrouter"},
+    "deep": {
+        "qwen3_8b_siliconflow",
+        "qwen3_8b_openrouter_paid",
+        "qwen3_free_openrouter",
+    },
     # fast == deep: no separate fast model anymore.
-    "fast": {"qwen3_4b_local", "qwen3_8b_openrouter_paid", "qwen3_free_openrouter"},
-    "default": {"qwen3_4b_local", "qwen3_8b_openrouter_paid", "qwen3_free_openrouter"},
+    "fast": {
+        "qwen3_8b_siliconflow",
+        "qwen3_8b_openrouter_paid",
+        "qwen3_free_openrouter",
+    },
+    "default": {
+        "qwen3_8b_siliconflow",
+        "qwen3_8b_openrouter_paid",
+        "qwen3_free_openrouter",
+    },
 }
 
 TIER_MIN_DIMS: dict[str, int] = {
-    "deep": 2560,
-    "fast": 2560,
-    "default": 2560,
+    "deep": 4096,
+    "fast": 4096,
+    "default": 4096,
 }
 
 # ── Task → tier mapping ────────────────────────────────────────────────
@@ -95,7 +98,7 @@ def get_allowed_providers(task: str) -> set[str]:
 
 
 def get_min_dims(task: str) -> int:
-    return TIER_MIN_DIMS.get(get_tier(task), 2560)
+    return TIER_MIN_DIMS.get(get_tier(task), 4096)
 
 
 def is_corpus_task(task: str) -> bool:
@@ -107,12 +110,14 @@ def assert_fast_tier_safe(task: str) -> None:
     """Raise if a fast-tier task is actually corpus-bound (mismatch guard).
 
     2026-08-29: the fast tier is no longer a separate model space — it
-    resolves to the same 4B providers as deep — so the cross-model danger
+    resolves to the same 8B providers as deep — so the cross-model danger
     is gone. The guard is retained for API compatibility and policy
     clarity: corpus tasks should still go through the deep tier.
     """
     if is_corpus_task(task):
-        raise ValueError(f"task '{task}' is a corpus task — route it through the deep tier, not the fast alias")
+        raise ValueError(
+            f"task '{task}' is a corpus task — route it through the deep tier, not the fast alias"
+        )
 
 
 def normalize_dims(vector: list[float], target: int = COLLECTION_DIM) -> list[float]:

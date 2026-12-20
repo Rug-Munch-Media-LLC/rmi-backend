@@ -23,19 +23,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _deepinfra_key() -> str:
-    """Resolve the DeepInfra API key (env var first, secrets-file fallback).
+def _siliconflow_key() -> str:
+    """Resolve the SiliconFlow API key (env var first, secrets-file fallback).
 
     Sync helper so the async probe doesn't block the event loop with a file
     open (mirrors app.rag.embeddings / crypto_embeddings providers).
     """
-    val = os.getenv("DEEPINFRA_API_KEY", "").strip()
+    val = os.getenv("SILICONFLOW_API_KEY", "").strip()
     if val:
         return val
     for path in (
-        os.getenv("DEEPINFRA_KEY_FILE", ""),
-        "/run/secrets/deepinfra_api_key",
-        "/srv/secrets/deepinfra_api_key",
+        os.getenv("SILICONFLOW_KEY_FILE", ""),
+        "/run/secrets/siliconflow_api_key",
     ):
         if not path:
             continue
@@ -66,9 +65,9 @@ async def check_rag_pipeline(
     - ``poller_running`` / ``subscriber_running``: whether rugbrain's
       background consumers are alive.
     - ``embedding_available``: whether Qwen3 embedder has a usable model
-      (qwen3-embedding-4b) loaded.
+      (qwen3-embedding-8b) loaded.
     - ``reranker_available``: whether Qwen3 reranker is available
-      (qwen3-reranker-4b) loaded.
+      (qwen3-reranker-8b) loaded.
     - ``status``: ``"healthy"`` or ``"degraded"``. Degraded when the embedder
       is unavailable or when consumers run but nothing has ever been ingested.
     - ``issues``: list of degradation reasons (``embedder_unavailable``,
@@ -95,14 +94,16 @@ async def check_rag_pipeline(
 
         redis_client = get_redis_async()
         if redis_client is not None:
-            depth = await asyncio.wait_for(redis_client.llen("rmi:rag:findings_queue"), timeout=2.0)
+            depth = await asyncio.wait_for(
+                redis_client.llen("rmi:rag:findings_queue"), timeout=2.0
+            )
             stats["queue_depth"] = int(depth or 0)
     except Exception as exc:
         stats["error"] = f"redis: {str(exc)[:120]}"
 
-    # ── Embedder health (DeepInfra primary, 2026-08-29) ──
-    # The canonical embedder is DeepInfra Qwen/Qwen3-Embedding-4B (2560d) with a
-    # local :8004 fallback. DeepInfra has no in-container routing problem, so
+    # ── Embedder health (SiliconFlow primary, 2026-08-29) ──
+    # The canonical embedder is SiliconFlow Qwen/Qwen3-Embedding-8B (4096d) with a
+    # local :8004 fallback. SiliconFlow has no in-container routing problem, so
     # availability is keyed on the resolved API key + a reachable API. The local
     # llama.cpp lane (EMBEDDER_URL) is probed for the reranker only.
     embedding_available = False
@@ -110,11 +111,11 @@ async def check_rag_pipeline(
     try:
         import httpx
 
-        key = _deepinfra_key()
+        key = _siliconflow_key()
         if key:
             async with httpx.AsyncClient() as http_client:
                 di_resp = await http_client.get(
-                    "https://api.deepinfra.com/v1/models",
+                    "https://api.siliconflow.com/v1/models",
                     headers={"Authorization": f"Bearer {key}"},
                     timeout=5,
                 )
@@ -122,13 +123,15 @@ async def check_rag_pipeline(
         # Reranker is only local (:8003) — probe the llama.cpp lane for it.
         embedder_base_url = _get_url(
             "EMBEDDER_URL",
-            "http://127.0.0.1:8004/v1",
-            "http://127.0.0.1:8001",
+            "https://api.siliconflow.com/v1",
+            "https://api.siliconflow.com/v1",
         ).rstrip("/")
         async with httpx.AsyncClient() as http_client:
             mresp = await http_client.get(f"{embedder_base_url}/models", timeout=5)
             model_ids = [m.get("id", "") for m in mresp.json().get("data", [])]
-            reranker_available = any("qwen3-reranker" in mid or "reranker" in mid for mid in model_ids)
+            reranker_available = any(
+                "qwen3-reranker" in mid or "reranker" in mid for mid in model_ids
+            )
     except Exception as exc:
         # embedding_available / reranker_available stay False — observability,
         # not a liveness gate. Degrade, don't raise.
@@ -146,12 +149,16 @@ async def check_rag_pipeline(
             "http://rugbrain-api:8012" if not _IS_DEV else "http://127.0.0.1:8012",
         ).rstrip("/")
         http_client = await client_factory()
-        resp = await asyncio.wait_for(http_client.get(f"{rag_api_url}/health"), timeout=2.0)
+        resp = await asyncio.wait_for(
+            http_client.get(f"{rag_api_url}/health"), timeout=2.0
+        )
         if resp.status_code == 200:
             data = resp.json()
             sub = data.get("subscriber_stats") or {}
             poll = data.get("poller_stats") or {}
-            ingested_count = int(sub.get("ingested_count", 0)) + int(poll.get("ingested_count", 0))
+            ingested_count = int(sub.get("ingested_count", 0)) + int(
+                poll.get("ingested_count", 0)
+            )
             poller_running = bool(poll.get("running", False))
             subscriber_running = bool(sub.get("running", False))
             stats["ingested_count"] = ingested_count

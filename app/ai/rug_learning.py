@@ -6,7 +6,7 @@ collection as a behavioral fingerprint. Future scans search that collection
 for similar historical rugs so predictions reference real confirmed outcomes.
 
 Lanes (mirrors app/integrations/rugbrain_client.py):
-  - Embed: DeepInfra Qwen3-Embedding-4B (2560-dim, matches Qdrant corpus)
+  - Embed: SiliconFlow Qwen3-Embedding-8B (4096-dim, matches Qdrant corpus)
   - Store/search: Qdrant direct (rmi-qdrant-v2:6334) — the rugbrain HTTP API
     binds host-loopback and is unreachable from the backend container.
   - Ingest fallback: rugbrain ``POST /api/v1/ingest`` (collection=rug_patterns)
@@ -33,7 +33,7 @@ from app.core.logging import get_logger
 log = get_logger(__name__)
 
 RUG_PATTERNS_COLLECTION = "rug_patterns"
-EMBED_DIM = 2560  # DeepInfra Qwen3-Embedding-4B
+EMBED_DIM = 4096  # SiliconFlow Qwen3-Embedding-8B
 
 # Confirmation thresholds
 PRICE_CRASH_PCT = 0.90  # price dropped 90%+ from scan time
@@ -159,7 +159,7 @@ def _point_id(chain: str, address: str) -> str:
 
 
 async def _ensure_collection() -> bool:
-    """Best-effort create the ``rug_patterns`` collection (2560-dim cosine)."""
+    """Best-effort create the ``rug_patterns`` collection (4096-dim cosine)."""
     body = {"vectors": {"size": EMBED_DIM, "distance": "Cosine"}}
     try:
         async with httpx.AsyncClient(timeout=10) as client:
@@ -173,10 +173,10 @@ async def _ensure_collection() -> bool:
 
 
 async def _embed(text: str) -> list[float] | None:
-    """Embed via the shared DeepInfra lane (same 2560-dim space as the corpus)."""
-    from app.integrations.rugbrain_client import _deepinfra_embed
+    """Embed via the shared SiliconFlow lane (same 4096-dim space as the corpus)."""
+    from app.integrations.rugbrain_client import _siliconflow_embed
 
-    return await _deepinfra_embed(text)
+    return await _siliconflow_embed(text)
 
 
 # ── Public API ───────────────────────────────────────────────────────

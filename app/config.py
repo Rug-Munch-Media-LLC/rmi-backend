@@ -299,35 +299,35 @@ class Settings(BaseSettings):
     qwen_embed_url: str = Field(
         default_factory=lambda: resolve_service_url(
             "EMBEDDER_URL",
-            docker="http://127.0.0.1:8004/v1",
-            local="http://127.0.0.1:8004/v1",
+            docker="https://api.siliconflow.com/v1",
+            local="https://api.siliconflow.com/v1",
         ),
         description=(
             "Qwen3 (OpenAI-compatible embedding/rerank server) base URL for the "
             "RugBrain (crypto-native RAG) pipeline: POST /v1/embeddings "
-            "(qwen3-embedding-4b) and POST /rerank (qwen3-reranker-4b). "
+            "(qwen3-embedding-8b) and POST /rerank (qwen3-reranker-8b). "
             "2026-08-29: the 0.6B fast tier is retired — embeddings are "
             "4B-only (:8004). "
             "Set EMBEDDER_URL env var. Default auto-resolves: Docker-compose name inside "
             "the network, host-mapped localhost on host-side systemd runs."
         ),
     )
-    # DeepInfra PRIMARY embedder (2026-08-29 consolidation). Same model family
-    # as qwen_embed_url (:8004) ⇒ same 2560-dim vector space; fallback stays
-    # index-compatible. Set DEEPINFRA_EMBED_URL / DEEPINFRA_EMBED_MODEL env vars.
-    deepinfra_embed_url: str = Field(
-        default="https://api.deepinfra.com/v1/embeddings",
-        description="DeepInfra Qwen3-Embedding-4B embeddings endpoint (PRIMARY embed lane).",
+    # SiliconFlow PRIMARY embedder (2026-08-29 consolidation). Same model family
+    # as qwen_embed_url (:8004) ⇒ same 4096-dim vector space; fallback stays
+    # index-compatible. Set SILICONFLOW_EMBED_URL / SILICONFLOW_EMBED_MODEL env vars.
+    siliconflow_embed_url: str = Field(
+        default="https://api.siliconflow.com/v1/embeddings",
+        description="SiliconFlow Qwen3-Embedding-8B embeddings endpoint (PRIMARY embed lane).",
     )
-    deepinfra_embed_model: str = Field(
-        default="Qwen/Qwen3-Embedding-4B",
-        description="DeepInfra embedding model id (native 2560-dim).",
+    siliconflow_embed_model: str = Field(
+        default="Qwen/Qwen3-Embedding-8B",
+        description="SiliconFlow embedding model id (native 4096-dim).",
     )
     embedding_dim: int = Field(
-        default=2560,
+        default=4096,
         description=(
-            "Canonical corpus embedding dimension — 4B native 2560. Every "
-            "rmi-qdrant-v2 collection is 2560-dim Cosine. Set RAG_EMBEDDING_DIM."
+            "Canonical corpus embedding dimension — 4B native 4096. Every "
+            "rmi-qdrant-v2 collection is 4096-dim Cosine. Set RAG_EMBEDDING_DIM."
         ),
     )
     openrouter_api_key: str = ""
@@ -548,7 +548,7 @@ class Settings(BaseSettings):
 
     # ── Embedder ────────────────────────────────────────────────────────
     # (legacy deprecated URL field removed 2026-09-02 — superseded by
-    # ``qwen_embed_url`` (:8004/v1, Qwen3-Embedding-4B) above.)
+    # ``qwen_embed_url`` (:8004/v1, Qwen3-Embedding-8B) above.)
     embedder_primary: str = Field(
         default="qwen3",
         description=(
@@ -557,10 +557,10 @@ class Settings(BaseSettings):
         ),
     )
     embedder_primary_model: str = Field(
-        default="qwen3-embedding-4b",
+        default="qwen3-embedding-8b",
         description=(
             "Model used by the primary embedder when EMBEDDER_PRIMARY=qwen3 "
-            "(qwen3-embedding-4b, 2560-dim native — 2026-08-29: the 0.6B fast "
+            "(qwen3-embedding-8b, 4096-dim native — 2026-08-29: the 0.6B fast "
             "tier is retired; this is the only local embedding model). "
             "Set EMBEDDER_PRIMARY_MODEL."
         ),

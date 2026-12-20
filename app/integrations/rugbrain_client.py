@@ -35,7 +35,7 @@ _HTTP_TIMEOUT: int = int(os.getenv("RAG_HTTP_TIMEOUT", "300"))
 # raw ``new,old`` blob. The rag-api HTTP hop is also unreachable from the
 # backend container when rag-api binds host-loopback (127.0.0.1:8012); when it
 # is, we fall back to querying Qdrant directly (rmi-qdrant-v2:6334) with a
-# locally-computed DeepInfra Qwen3-Embedding-4B vector (same 2560-dim space).
+# locally-computed SiliconFlow Qwen3-Embedding-8B vector (same 4096-dim space).
 
 
 def _split_key_rotation(key: str) -> str:
@@ -52,11 +52,13 @@ def _qdrant_base() -> str:
     ).rstrip("/")
 
 
-async def _deepinfra_embed(query: str) -> list[float] | None:
-    """Embed ``query`` via DeepInfra Qwen3-Embedding-4B (2560-dim, matches Qdrant)."""
-    url = os.getenv("DEEPINFRA_EMBED_URL", "https://api.deepinfra.com/v1/embeddings")
-    model = os.getenv("DEEPINFRA_EMBED_MODEL", "Qwen/Qwen3-Embedding-4B")
-    key = _split_key_rotation(resolve_key("DEEPINFRA_API_KEY"))
+async def _siliconflow_embed(query: str) -> list[float] | None:
+    """Embed ``query`` via SiliconFlow Qwen3-Embedding-8B (4096-dim, matches Qdrant)."""
+    url = os.getenv(
+        "SILICONFLOW_EMBED_URL", "https://api.siliconflow.com/v1/embeddings"
+    )
+    model = os.getenv("SILICONFLOW_EMBED_MODEL", "Qwen/Qwen3-Embedding-8B")
+    key = _split_key_rotation(resolve_key("SILICONFLOW_API_KEY"))
     if not key:
         return None
     try:
@@ -70,13 +72,13 @@ async def _deepinfra_embed(query: str) -> list[float] | None:
                 },
             )
         if r.status_code != 200:
-            logger.warning("deepinfra_embed_non_200 status=%s", r.status_code)
+            logger.warning("siliconflow_embed_non_200 status=%s", r.status_code)
             return None
         data = r.json()
         vec = data["data"][0]["embedding"]
         return [float(x) for x in vec] if vec else None
     except Exception as e:
-        logger.warning("deepinfra_embed_error: %s", e)
+        logger.warning("siliconflow_embed_error: %s", e)
         return None
 
 
@@ -86,7 +88,7 @@ async def _qdrant_direct_search(
     """Direct Qdrant search: embed once, fan out over every collection.
 
     Returns rugbrain-shaped hits; never raises (``[]`` on failure)."""
-    vector = await _deepinfra_embed(query)
+    vector = await _siliconflow_embed(query)
     if not vector:
         return []
     base = _qdrant_base()
@@ -219,7 +221,7 @@ async def rugbrain_search(
     Primary: ``POST /api/v1/search/multi`` (RRF across collections). When the
     rugbrain API is unreachable (backend container can't reach the host's
     loopback-bound rag-api) or errors, we fall back to querying Qdrant directly
-    (``rmi-qdrant-v2:6334``) with a DeepInfra Qwen3-Embedding-4B vector — same
+    (``rmi-qdrant-v2:6334``) with a SiliconFlow Qwen3-Embedding-8B vector — same
     grounded intel, no broken HTTP hop. ``rerank`` is honored on the HTTP lane;
     the direct lane skips the cross-encoder (down as of 2026-08-30). The key is
     rotation-split so a ``new,old`` rotation sends only the active segment.
@@ -236,7 +238,7 @@ async def rugbrain_search(
     # ── 1. Qdrant DIRECT (primary) — reachable + fast from the backend container.
     # The rugbrain HTTP API binds host-loopback (127.0.0.1:8012) and is NOT
     # reachable from an rmi-backend Docker container, so Qdrant direct is the
-    # reliable lane. DeepInfra Qwen3-Embedding-4B (2560-dim) matches the corpus.
+    # reliable lane. SiliconFlow Qwen3-Embedding-8B (4096-dim) matches the corpus.
     try:
         direct = await _qdrant_direct_search(
             query, collections or ["threat_intel_v2"], limit
@@ -273,12 +275,12 @@ async def rugbrain_search(
     return []
 
 
-async def _deepinfra_news_rerank(
+async def _siliconflow_news_rerank(
     query: str,
     candidates: list[dict[str, Any]],
     limit: int,
 ) -> list[dict[str, Any]] | None:
-    """Rerank news candidates via DeepInfra Qwen3-Reranker-4B (fallback lane).
+    """Rerank news candidates via SiliconFlow Qwen3-Reranker-8B (fallback lane).
 
     Used when the rugbrain HTTP rerank endpoint is unreachable from the
     backend container (rag-api binds host-loopback). Same model family as
@@ -286,9 +288,9 @@ async def _deepinfra_news_rerank(
     Returns rugbrain-compatible ``items`` (score + reranked flags set), or
     ``None`` on any failure so the caller degrades to recency ranking.
     """
-    url = os.getenv("DEEPINFRA_RERANK_URL", "https://api.deepinfra.com/v1/inference")
-    model = os.getenv("DEEPINFRA_RERANK_MODEL", "Qwen/Qwen3-Reranker-4B")
-    key = _split_key_rotation(resolve_key("DEEPINFRA_API_KEY"))
+    url = os.getenv("SILICONFLOW_RERANK_URL", "https://api.siliconflow.com/v1/rerank")
+    model = os.getenv("SILICONFLOW_RERANK_MODEL", "Qwen/Qwen3-Reranker-8B")
+    key = _split_key_rotation(resolve_key("SILICONFLOW_API_KEY"))
     if not key or not candidates:
         return None
     docs = [
@@ -306,7 +308,7 @@ async def _deepinfra_news_rerank(
                 },
             )
         if r.status_code != 200:
-            logger.warning("deepinfra_news_rerank status=%s", r.status_code)
+            logger.warning("siliconflow_news_rerank status=%s", r.status_code)
             return None
         scores = r.json().get("scores", [])
         if not scores or len(scores) != len(candidates):
@@ -340,7 +342,7 @@ async def _deepinfra_news_rerank(
             )
         return items
     except Exception as e:
-        logger.warning("deepinfra_news_rerank_error: %s", e)
+        logger.warning("siliconflow_news_rerank_error: %s", e)
         return None
 
 
@@ -356,7 +358,7 @@ async def rugbrain_news_rerank(
     Lane 2 (container fallback): rag-api binds host-loopback and is NOT
     reachable from this container, so when the HTTP lane fails we search
     ``news_v2`` directly (existing Qdrant-direct lane) and rerank the
-    candidates with DeepInfra Qwen3-Reranker-4B — same model family as
+    candidates with SiliconFlow Qwen3-Reranker-8B — same model family as
     rugbrain's local lane, same provider as the embed fallback.
 
     Returns the ranked ``items`` list on success, or ``None`` on ANY failure
@@ -389,12 +391,12 @@ async def rugbrain_news_rerank(
     except Exception as e:
         logger.warning("rugbrain_news_rerank_error: %s", e)
 
-    # ── Container fallback: Qdrant direct + DeepInfra rerank ────────────
+    # ── Container fallback: Qdrant direct + SiliconFlow rerank ────────────
     try:
         candidates = await _qdrant_direct_search(query, ["news_v2"], max(limit * 2, 30))
         if not candidates:
             return None
-        return await _deepinfra_news_rerank(query, candidates, limit)
+        return await _siliconflow_news_rerank(query, candidates, limit)
     except Exception as e:
         logger.warning("rugbrain_news_rerank_fallback_error: %s", e)
         return None

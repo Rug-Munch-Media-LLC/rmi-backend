@@ -44,7 +44,9 @@ class CryptoEmbedder:
     """Multi-head embedder for crypto scam detection."""
 
     def __init__(self) -> None:
-        self._local: LocalEmbedder | None = None  # always None — local model path hard-disabled (memory safety)
+        self._local: LocalEmbedder | None = (
+            None  # always None — local model path hard-disabled (memory safety)
+        )
         self._qwen3: Qwen3Embedder | None = None
         self._openrouter: OpenRouterEmbedder | None = None
         self._huggingface: HuggingFaceEmbedder | None = None
@@ -59,7 +61,7 @@ class CryptoEmbedder:
         hf_token = os.environ.get("HUGGINGFACE_TOKEN", "") or HF_TOKEN
 
         self._qwen3 = Qwen3Embedder()
-        logger.info("CryptoEmbedder: Qwen3-Embedding-4B ready (PRIMARY, 2560d)")
+        logger.info("CryptoEmbedder: Qwen3-Embedding-8B ready (PRIMARY, 4096d)")
         # Local BGE-small fallback is HARD-DISABLED: loading sentence-transformers/torch
         # in-process (~300MB resident, never unloaded) caused memory pressure. Do not re-enable.
         self._local = None
@@ -91,7 +93,9 @@ class CryptoEmbedder:
 
     # ─── Semantic embedding pipeline ────────────────────────────
 
-    async def _semantic_embed(self, texts: list[str], head: str = "semantic") -> list[list[float]]:
+    async def _semantic_embed(
+        self, texts: list[str], head: str = "semantic"
+    ) -> list[list[float]]:
         if not texts:
             return []
         if self._qwen3:
@@ -115,7 +119,9 @@ class CryptoEmbedder:
             "for memory safety — no fallback loaded. Check remote embedder connectivity."
         )
 
-    async def _semantic_embed_one(self, text: str, head: str = "semantic") -> list[float]:
+    async def _semantic_embed_one(
+        self, text: str, head: str = "semantic"
+    ) -> list[float]:
         cache_key = await self._cache_key(head, text)
         cached = await self._cache_get(cache_key)
         if cached is not None:
@@ -181,7 +187,11 @@ Creator: {creator_address}
 Metadata: {json.dumps(metadata or {})[:1000]}"""
         semantic_vec = await self._semantic_embed_one(semantic_text, "semantic")
         semantic_dim = len(semantic_vec)
-        code_vec = extract_contract_features(contract_code).tolist() if contract_code else [0.0] * 128
+        code_vec = (
+            extract_contract_features(contract_code).tolist()
+            if contract_code
+            else [0.0] * 128
+        )
         behavioral = extract_transaction_features(metadata or {})
         behavioral_vec = behavioral.tolist()
         wallet = extract_wallet_features(
@@ -222,7 +232,9 @@ Metadata: {json.dumps(metadata or {})[:1000]}"""
             "transaction_count": len(transactions or []),
         }
         wallet_vec = extract_wallet_features(wallet_data).tolist()
-        behavioral_vec = extract_transaction_features({"transactions": transactions or []}).tolist()
+        behavioral_vec = extract_transaction_features(
+            {"transactions": transactions or []}
+        ).tolist()
         semantic_text = f"Wallet {address} on {chain}. Labels: {', '.join(labels or ['unknown'])}. Activity: {len(transactions or [])} transactions."
         semantic_vec = await self._semantic_embed_one(semantic_text, "semantic")
         combined = semantic_vec + wallet_vec + behavioral_vec
@@ -231,7 +243,12 @@ Metadata: {json.dumps(metadata or {})[:1000]}"""
             dims=len(combined),
             model="crypto_multihead_v1",
             head="wallet",
-            metadata={"address": address, "chain": chain, "labels": labels or [], "tx_count": len(transactions or [])},
+            metadata={
+                "address": address,
+                "chain": chain,
+                "labels": labels or [],
+                "tx_count": len(transactions or []),
+            },
         )
 
     async def embed_scam_pattern(
@@ -256,7 +273,11 @@ Code patterns: {"; ".join(code_snippets or [])[:3000]}"""
             dims=len(combined),
             model="crypto_multihead_v1",
             head="scam_pattern",
-            metadata={"pattern": pattern_name, "severity": severity, "indicators": indicators or []},
+            metadata={
+                "pattern": pattern_name,
+                "severity": severity,
+                "indicators": indicators or [],
+            },
         )
 
     async def embed_contract(
@@ -264,7 +285,9 @@ Code patterns: {"; ".join(code_snippets or [])[:3000]}"""
     ) -> EmbeddingResult:
         import numpy as np
 
-        result = await ContractCodeEmbedder.embed(code, semantic_embedder=self._openrouter)
+        result = await ContractCodeEmbedder.embed(
+            code, semantic_embedder=self._openrouter
+        )
         dims_val = len(result)
         return EmbeddingResult(
             vector=result.tolist() if isinstance(result, np.ndarray) else result,
@@ -316,14 +339,20 @@ Code patterns: {"; ".join(code_snippets or [])[:3000]}"""
         code_start = semantic_dim
         behav_start = code_start + 128
         wallet_start = behav_start + 64
-        sem_sim = CryptoEmbedder.cosine_similarity(vec_a[:semantic_dim], vec_b[:semantic_dim])
+        sem_sim = CryptoEmbedder.cosine_similarity(
+            vec_a[:semantic_dim], vec_b[:semantic_dim]
+        )
         code_sim = (
-            CryptoEmbedder.cosine_similarity(vec_a[code_start:behav_start], vec_b[code_start:behav_start])
+            CryptoEmbedder.cosine_similarity(
+                vec_a[code_start:behav_start], vec_b[code_start:behav_start]
+            )
             if len(vec_a) > code_start
             else 0.0
         )
         behav_sim = (
-            CryptoEmbedder.cosine_similarity(vec_a[behav_start:wallet_start], vec_b[behav_start:wallet_start])
+            CryptoEmbedder.cosine_similarity(
+                vec_a[behav_start:wallet_start], vec_b[behav_start:wallet_start]
+            )
             if len(vec_a) > behav_start
             else 0.0
         )
@@ -332,7 +361,12 @@ Code patterns: {"; ".join(code_snippets or [])[:3000]}"""
             if len(vec_a) > wallet_start
             else 0.0
         )
-        return weights[0] * sem_sim + weights[1] * code_sim + weights[2] * behav_sim + weights[3] * wallet_sim
+        return (
+            weights[0] * sem_sim
+            + weights[1] * code_sim
+            + weights[2] * behav_sim
+            + weights[3] * wallet_sim
+        )
 
     # ─── VECTOR STORE INTEGRATION ───────────────────────────────
 
@@ -362,7 +396,11 @@ Code patterns: {"; ".join(code_snippets or [])[:3000]}"""
             return False
 
     async def search(
-        self, query: str, collection: str = "scam_patterns", limit: int = 10, min_similarity: float = 0.6
+        self,
+        query: str,
+        collection: str = "scam_patterns",
+        limit: int = 10,
+        min_similarity: float = 0.6,
     ) -> list[dict[str, Any]]:
         query_vec = await self.embed_query(query)
         q_dim = len(query_vec)
@@ -392,7 +430,9 @@ Code patterns: {"; ".join(code_snippets or [])[:3000]}"""
                 if not doc_vec or not isinstance(doc_vec, list):
                     continue
                 compare_len = min(q_dim, len(doc_vec))
-                sim = self.cosine_similarity(query_vec[:compare_len], doc_vec[:compare_len])
+                sim = self.cosine_similarity(
+                    query_vec[:compare_len], doc_vec[:compare_len]
+                )
                 if sim >= min_similarity:
                     scored.append(
                         {
@@ -417,11 +457,13 @@ Code patterns: {"; ".join(code_snippets or [])[:3000]}"""
                 "openrouter": self._openrouter is not None,
                 "huggingface": self._huggingface is not None,
             },
-            "primary": "qwen3-embedding-4b (2560d, remote)",
+            "primary": "qwen3-embedding-8b (4096d, remote)",
             "cache": {
                 "hits": self._cache_hits,
                 "misses": self._cache_misses,
-                "ratio": round(self._cache_hits / max(1, self._cache_hits + self._cache_misses), 3),
+                "ratio": round(
+                    self._cache_hits / max(1, self._cache_hits + self._cache_misses), 3
+                ),
             },
             "dimensions": DIMS,
             "collections": COLLECTIONS,

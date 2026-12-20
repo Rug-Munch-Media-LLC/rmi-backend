@@ -2,13 +2,13 @@
 
 Makes scan results, scam alerts, and shill detections searchable via RAG:
 
-* Scan results → ``scan_intel`` collection (created on first write, 2560-dim
-  Cosine — same Qwen3-Embedding-4B space as every rmi-qdrant-v2 collection).
+* Scan results → ``scan_intel`` collection (created on first write, 4096-dim
+  Cosine — same Qwen3-Embedding-8B space as every rmi-qdrant-v2 collection).
 * Scam / security alerts → ``threat_intel_v2`` (payload ``kind=scam_alert``).
 * Shill detections → ``social_intel`` (payload ``kind=shill_detection``).
 
-Embedding uses the canonical lane in ``app.rag.embeddings`` (DeepInfra
-Qwen3-Embedding-4B primary, rugbrain fallback). All writes are fire-and-forget
+Embedding uses the canonical lane in ``app.rag.embeddings`` (SiliconFlow
+Qwen3-Embedding-8B primary, rugbrain fallback). All writes are fire-and-forget
 best-effort: callers get a scheduled task back and never block the scan/alert
 path. Every failure is logged and swallowed.
 """
@@ -44,7 +44,7 @@ _ensured: set[str] = set()
 
 
 async def _ensure_collection(name: str) -> None:
-    """Create the collection (2560-dim Cosine) if missing. Idempotent per process."""
+    """Create the collection (4096-dim Cosine) if missing. Idempotent per process."""
     if name in _ensured:
         return
     try:

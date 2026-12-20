@@ -11,7 +11,7 @@ Pipeline::
         └── WebhookEngine._poll_loop
                 └── index_whale_event(raw_event)     ← this module
                         ├── build compact doc string
-                        ├── embed via get_embedding()  (qwen3-embedding-4b, 2560d)
+                        ├── embed via get_embedding()  (qwen3-embedding-8b, 4096d)
                         └── upsert into whale_transfers
                                 payload {token, address, chain, wallet,
                                          value_usd, side, ts, tx_hash}
@@ -20,11 +20,11 @@ Fail-open by design: Qdrant down, embedding backend down or ClickHouse
 unavailable never raise into the webhook engine poll loop — the event is
 dropped with a warning and the cursor still advances.
 
-Vector size is 2560 to match every existing Qdrant collection in this repo
+Vector size is 4096 to match every existing Qdrant collection in this repo
 (verified 2026-08-29: scam_patterns, news_articles, wallet_embeddings, scam_intel_v2,
-whale_transfers, and every other rmi-qdrant-v2 collection are 2560-dim Cosine)
-and the primary embedder (``qwen3-embedding-4b`` →
-``EMBEDDING_DIM == 2560``). Search flows through the existing Qdrant
+whale_transfers, and every other rmi-qdrant-v2 collection are 4096-dim Cosine)
+and the primary embedder (``qwen3-embedding-8b`` →
+``EMBEDDING_DIM == 4096``). Search flows through the existing Qdrant
 fallback in ``app/rag/engine.py`` (``three_pillar_search`` with
 ``collection="whale_transfers"``), which reads ``content`` / ``metadata``
 payload keys — the same convention used here.
@@ -48,9 +48,9 @@ log = get_logger(__name__)
 # ── Collection configuration ───────────────────────────────────────────
 COLLECTION = "whale_transfers"
 
-# All existing Qdrant collections in this repo are 2560-dim Cosine
-# (nomic embeddings are NOT used here — the primary embedder is qwen3-embedding-4b).
-VECTOR_SIZE = 2560
+# All existing Qdrant collections in this repo are 4096-dim Cosine
+# (nomic embeddings are NOT used here — the primary embedder is qwen3-embedding-8b).
+VECTOR_SIZE = 4096
 DISTANCE = "Cosine"
 
 # Resolved via app.config (env var wins; Docker-compose name inside the
@@ -100,7 +100,9 @@ def extract_whale_payload(event: dict[str, Any]) -> dict[str, Any]:
     from_addr = str(event.get("from_address") or "")
     to_addr = str(event.get("to_address") or "")
 
-    wallet = str(event.get("wallet") or "").strip() or (to_addr or from_addr) or "unknown"
+    wallet = (
+        str(event.get("wallet") or "").strip() or (to_addr or from_addr) or "unknown"
+    )
 
     side = str(event.get("side") or "").lower().strip()
     if side not in ("bought", "sold"):
@@ -116,7 +118,9 @@ def extract_whale_payload(event: dict[str, Any]) -> dict[str, Any]:
     if not ts:
         ts = datetime.now(UTC).isoformat()
 
-    token = str(event.get("token") or event.get("token_symbol") or "").strip() or _short_label(token_address)
+    token = str(
+        event.get("token") or event.get("token_symbol") or ""
+    ).strip() or _short_label(token_address)
 
     return {
         "token": token,
@@ -183,9 +187,15 @@ async def ensure_collection(client: httpx.AsyncClient) -> bool:
                 },
             )
             if created.status_code not in (200, 201):
-                log.warning("whale_collection_create_failed status=%d body=%s", created.status_code, created.text[:200])
+                log.warning(
+                    "whale_collection_create_failed status=%d body=%s",
+                    created.status_code,
+                    created.text[:200],
+                )
                 return False
-            log.info("whale_collection_created name=%s size=%d", COLLECTION, VECTOR_SIZE)
+            log.info(
+                "whale_collection_created name=%s size=%d", COLLECTION, VECTOR_SIZE
+            )
         elif r.status_code != 200:
             log.warning("whale_collection_probe_failed status=%d", r.status_code)
             return False
@@ -223,7 +233,10 @@ async def index_whale_event(
                 len(vector),
                 VECTOR_SIZE,
             )
-            return {"indexed": False, "error": f"vector dim {len(vector)} != {VECTOR_SIZE}"}
+            return {
+                "indexed": False,
+                "error": f"vector dim {len(vector)} != {VECTOR_SIZE}",
+            }
 
         pid = point_id(payload["tx_hash"])
         owns_client = client is None

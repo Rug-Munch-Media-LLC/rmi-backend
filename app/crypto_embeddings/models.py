@@ -10,9 +10,9 @@ DIMS = {
     "local/bge-small-en-v1.5": 384,
     "openai/text-embedding-3-large": 3072,
     "openai/text-embedding-3-small": 1536,
-    "qwen3-embedding-4b": 2560,
-    "Qwen/Qwen3-Embedding-4B": 2560,  # current model (DeepInfra primary + local :8004 backup)
-    # Legacy BGE entries removed 2026-09-02 — superseded by Qwen3-Embedding-4B (2560-dim).
+    "qwen3-embedding-8b": 4096,
+    "Qwen/Qwen3-Embedding-8B": 4096,  # current model (SiliconFlow primary + local :8004 backup)
+    # Legacy BGE entries removed 2026-09-02 — superseded by Qwen3-Embedding-8B (4096-dim).
     # Retained dimension history: legacy 1024-dim (m3/large), 384-dim (small).
     "nvidia/llama-nemotron-embed-vl-1b-v2:free": 2048,
     "rmi/qwen3-embedding:4b": 2048,
@@ -21,13 +21,13 @@ DIMS = {
 }
 
 HEAD_DEFAULTS = {
-    "semantic": "rmi/qwen3-embedding-4b",
-    "code": "rmi/qwen3-embedding-4b",
+    "semantic": "rmi/qwen3-embedding-8b",
+    "code": "rmi/qwen3-embedding-8b",
     "behavioral": "crypto_behavioral",
     "entity": "crypto_behavioral",
 }
 
-OR_PRIMARY_EMBED = "rmi/qwen3-embedding-4b"
+OR_PRIMARY_EMBED = "rmi/qwen3-embedding-8b"
 OR_PAID_FALLBACK = "nvidia/llama-nemotron-embed-vl-1b-v2:free"
 OR_FALLBACK_EMBED = "local/bge-small-en-v1.5"
 NVIDIA_EMBED_URL = "https://integrate.api.nvidia.com/v1/embeddings"
