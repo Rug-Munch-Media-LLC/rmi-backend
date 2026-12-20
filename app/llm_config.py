@@ -9,8 +9,8 @@ Provider chain:
   CONTENT:   NVIDIA Nemotron 3 Super (free) - reports, briefings, writeups
   ANALYSIS:  DeepSeek v4 Pro (promo pricing) - agentic investigation
   FALLBACK:  OpenRouter (auto-routes to best available free model)
-  SNAPPY:    DeepInfra Qwen3.5-9B (cheap, ~3s, RAG-friendly) - fast short chat answers
-  VISION:   DeepInfra Qwen3-VL-30B-A3B-Instruct - image+text understanding
+  SNAPPY:    SiliconFlow Qwen3.5-9B (cheap, ~3s, RAG-friendly) - fast short chat answers
+  VISION:   SiliconFlow Qwen3-VL-30B-A3B-Instruct - image+text understanding
   LONG:      NVIDIA Nemotron 3 Ultra 550B (free) via OpenRouter - longer/reasoning answers
 """
 
@@ -32,7 +32,9 @@ OPENROUTER_KEY = os.getenv("OPENROUTER_API_KEY", "")
 
 if os.getenv("LLM_API_KEY_B64"):
     with contextlib.suppress(Exception):
-        os.environ["LLM_API_KEY"] = base64.b64decode(os.getenv("LLM_API_KEY_B64") or "").decode()
+        os.environ["LLM_API_KEY"] = base64.b64decode(
+            os.getenv("LLM_API_KEY_B64") or ""
+        ).decode()
 
 LLM_API_KEY = os.getenv("LLM_API_KEY", OPENROUTER_KEY)
 NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "")  # optional, for direct NVIDIA access
@@ -40,27 +42,33 @@ NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "")  # optional, for direct NVIDIA 
 # primary OPENROUTER_KEY if the backup key is not provisioned.
 OPENROUTER_BACKUP_API_KEY = os.getenv("OPENROUTER_BACKUP_API_KEY") or OPENROUTER_KEY
 
-# ── DeepInfra (cheap primary chat + vision) ────────────────────────────────
-# 2026-08-30: website + bot chat move to DeepInfra Qwen3.5-9B (~$0.08/Mtok,
+# ── SiliconFlow (cheap primary chat + vision) ────────────────────────────────
+# 2026-08-30: website + bot chat move to SiliconFlow Qwen3.5-9B (~$0.08/Mtok,
 # ~3s, RAG-friendly, reasoning disabled). The DeepSeek/OpenRouter free tiers
-# stay as fallback lanes. Vision uses Qwen3-VL (30B-A3B — DeepInfra does NOT
+# stay as fallback lanes. Vision uses Qwen3-VL (30B-A3B — SiliconFlow does NOT
 # host a 4B VL checkpoint as of 2026-08-30).
-DEEPINFRA_BASE = os.getenv("DEEPINFRA_BASE", "https://api.deepinfra.com/v1/openai")
-DEEPINFRA_API_KEY = os.getenv("DEEPINFRA_API_KEY", "")
-DEEPINFRA_CHAT_MODEL = os.getenv("DEEPINFRA_CHAT_MODEL", "Qwen/Qwen3.5-9B")
-DEEPINFRA_VISION_MODEL = os.getenv("DEEPINFRA_VISION_MODEL", "Qwen/Qwen3-VL-30B-A3B-Instruct")
+SILICONFLOW_BASE = os.getenv("SILICONFLOW_BASE", "https://api.siliconflow.com/v1")
+SILICONFLOW_API_KEY = os.getenv("SILICONFLOW_API_KEY", "")
+SILICONFLOW_CHAT_MODEL = os.getenv("SILICONFLOW_CHAT_MODEL", "Qwen/Qwen3.5-9B")
+SILICONFLOW_VISION_MODEL = os.getenv(
+    "SILICONFLOW_VISION_MODEL", "Qwen/Qwen3-VL-30B-A3B-Instruct"
+)
 
 # Hugging Face Inference API (free hosted tier — community chat fallback).
 # Reads HUGGINGFACE_API_KEY first, then HUGGINGFACE_TOKEN (legacy name used by
 # the embedding providers). Provisioned from secrets manager (HF token).
 # With no key the free anonymous tier is used (rate-limited; 401s when gated).
-HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY", "") or os.getenv("HUGGINGFACE_TOKEN", "")
+HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY", "") or os.getenv(
+    "HUGGINGFACE_TOKEN", ""
+)
 # Default model: free hosted DeepSeek-R1-Distill-Qwen-7B — reasoning/analysis.
 HF_MODEL = os.getenv("RMI_HF_MODEL", "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B")
 # The legacy api-inference.huggingface.co host was deprecated by HF (no longer
 # resolves); the Inference Providers router is the canonical free OpenAI-compatible
 # endpoint and matches the OpenAI chat-completions shape used everywhere here.
-HF_INFERENCE_BASE = os.getenv("HF_INFERENCE_BASE", "https://router.huggingface.co/v1/chat/completions")
+HF_INFERENCE_BASE = os.getenv(
+    "HF_INFERENCE_BASE", "https://router.huggingface.co/v1/chat/completions"
+)
 
 # ── Base URLs ──────────────────────────────────────────────────────
 DEEPSEEK_BASE = os.getenv("LLM_BASE_URL", "https://api.deepseek.com/v1")
@@ -124,18 +132,18 @@ def get_analysis_config() -> dict[str, Any]:
 
 
 def get_snappy_config() -> dict[str, Any]:
-    """Config for fast short chat answers — DeepInfra Qwen3.5-9B PRIMARY.
+    """Config for fast short chat answers — SiliconFlow Qwen3.5-9B PRIMARY.
 
-    2026-08-30: the website's chat/copilot now answers on DeepInfra Qwen3.5-9B
+    2026-08-30: the website's chat/copilot now answers on SiliconFlow Qwen3.5-9B
     (cheap, ~3s, RAG-friendly, reasoning disabled). Falls back to the OpenRouter
-    free tier (``poolside/laguna-s-2.1:free``) when DeepInfra is down. Raises
+    free tier (``poolside/laguna-s-2.1:free``) when SiliconFlow is down. Raises
     the token cap to 2000 so a grounded RAG answer isn't truncated mid-sentence
     (the old 256 cut full answers off).
     """
     return {
-        "model": DEEPINFRA_CHAT_MODEL,
-        "base_url": f"{DEEPINFRA_BASE}/chat/completions",
-        "api_key": DEEPINFRA_API_KEY,
+        "model": SILICONFLOW_CHAT_MODEL,
+        "base_url": f"{SILICONFLOW_BASE}/chat/completions",
+        "api_key": SILICONFLOW_API_KEY,
         "fallback_model": "poolside/laguna-s-2.1:free",
         "fallback_base_url": f"{OPENROUTER_BASE}/chat/completions",
         "fallback_api_key": OPENROUTER_BACKUP_API_KEY,
@@ -186,7 +194,9 @@ def get_hf_config() -> dict[str, Any]:
     return {
         "model": os.getenv("RMI_HF_MODEL", HF_MODEL),
         "base_url": os.getenv("HF_INFERENCE_BASE", HF_INFERENCE_BASE),
-        "api_key": os.getenv("HUGGINGFACE_API_KEY", "") or os.getenv("HUGGINGFACE_TOKEN", "") or HUGGINGFACE_API_KEY,
+        "api_key": os.getenv("HUGGINGFACE_API_KEY", "")
+        or os.getenv("HUGGINGFACE_TOKEN", "")
+        or HUGGINGFACE_API_KEY,
         "max_tokens": 1024,
         "temperature": 0.3,
     }
@@ -254,13 +264,17 @@ async def _chat_once(
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
-        "max_tokens": max_tokens if max_tokens is not None else int(config.get("max_tokens") or 512),
+        "max_tokens": max_tokens
+        if max_tokens is not None
+        else int(config.get("max_tokens") or 512),
         "temperature": float(config.get("temperature") or 0.5),
-        # DeepInfra Qwen3.5-9B defaults to reasoning when omitted -> slow/empty.
+        # SiliconFlow Qwen3.5-9B defaults to reasoning when omitted -> slow/empty.
         "reasoning": {"enabled": False},
     }
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0, read=10.0, write=10.0)) as client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0, connect=5.0, read=10.0, write=10.0)
+        ) as client:
             resp = await asyncio.wait_for(
                 client.post(base_url, headers=headers, json=payload),
                 timeout=10.0,
@@ -314,20 +328,34 @@ async def chat_with_hf_fallback(
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
-        "max_tokens": max_tokens if max_tokens is not None else int(cfg.get("max_tokens") or 1024),
+        "max_tokens": max_tokens
+        if max_tokens is not None
+        else int(cfg.get("max_tokens") or 1024),
         "temperature": float(cfg.get("temperature") or 0.3),
     }
     import httpx
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout, connect=10.0)
+        ) as client:
             resp = await client.post(base_url, headers=headers, json=payload)
         if resp.status_code != 200:
-            logger.debug("hf_chat_non_200", status=resp.status_code, body=resp.text[:120])
+            logger.debug(
+                "hf_chat_non_200", status=resp.status_code, body=resp.text[:120]
+            )
             return ""
         raw = resp.json()
         content = raw["choices"][0]["message"]["content"]
-    except (httpx.HTTPError, OSError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
+    except (
+        httpx.HTTPError,
+        OSError,
+        TimeoutError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+    ):
         return ""
     if not isinstance(content, str):
         return ""
@@ -375,7 +403,9 @@ async def generate_content(
             fast_cfg = get_fast_config()
             payload["model"] = fast_cfg["model"]
             headers["Authorization"] = f"Bearer {fast_cfg['api_key']}"
-            resp = await client.post(fast_cfg["base_url"], headers=headers, json=payload)
+            resp = await client.post(
+                fast_cfg["base_url"], headers=headers, json=payload
+            )
 
         resp.raise_for_status()
         data = resp.json()

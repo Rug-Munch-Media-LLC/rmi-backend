@@ -55,7 +55,10 @@ def dedupe_articles(articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if title in seen_titles:
             continue
         norm = _norm_title(title)[:120]
-        if norm and any(difflib.SequenceMatcher(None, norm, prev).ratio() > 0.88 for prev in seen_norms[-200:]):
+        if norm and any(
+            difflib.SequenceMatcher(None, norm, prev).ratio() > 0.88
+            for prev in seen_norms[-200:]
+        ):
             continue
         seen_titles.add(title)
         if norm:
@@ -83,7 +86,10 @@ async def relevance_rerank(articles: list[dict[str, Any]]) -> list[dict[str, Any
         ranked = await asyncio.wait_for(
             rerank_results(
                 RELEVANCE_QUERY,
-                documents=[f"{a.get('title', '')}. {str(a.get('description', ''))[:160]}" for a in rerank_cands],
+                documents=[
+                    f"{a.get('title', '')}. {str(a.get('description', ''))[:160]}"
+                    for a in rerank_cands
+                ],
                 top_n=len(rerank_cands),
                 tier="deep",
             ),
@@ -91,19 +97,25 @@ async def relevance_rerank(articles: list[dict[str, Any]]) -> list[dict[str, Any
         )
         if ranked:
             order = {r["index"]: r["relevance_score"] for r in ranked}
-            rerank_cands.sort(key=lambda a: order.get(rerank_cands.index(a), 0.0), reverse=True)
+            rerank_cands.sort(
+                key=lambda a: order.get(rerank_cands.index(a), 0.0), reverse=True
+            )
             articles = rerank_cands + articles[len(rerank_cands) :]
-            logger.info(f"Reranked {len(rerank_cands)} articles via qwen3-reranker-4b")
+            logger.info(f"Reranked {len(rerank_cands)} articles via qwen3-reranker-8b")
             rerank_done = True
     except RELEVANCE_FAIL_OPEN_ERRORS as e:
-        logger.debug("rerank_unavailable_this_cycle error=%r candidates=%d", e, len(rerank_cands))
+        logger.debug(
+            "rerank_unavailable_this_cycle error=%r candidates=%d", e, len(rerank_cands)
+        )
 
     if not rerank_done:
         articles = await _embed_cosine_fallback(articles)
     return articles
 
 
-async def _embed_cosine_fallback(articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def _embed_cosine_fallback(
+    articles: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     """Embed-cosine relevance fallback (fail-open)."""
     try:
         import math
@@ -113,10 +125,16 @@ async def _embed_cosine_fallback(articles: list[dict[str, Any]]) -> list[dict[st
         candidates = articles[:40]
         if not candidates:
             return articles
-        docs = [f"{a.get('title', '')}. {str(a.get('description', ''))[:160]}" for a in candidates]
+        docs = [
+            f"{a.get('title', '')}. {str(a.get('description', ''))[:160]}"
+            for a in candidates
+        ]
 
         async def _embed_batch(
-            client: httpx.AsyncClient, url: str, inputs: list[str], model: str | None = None
+            client: httpx.AsyncClient,
+            url: str,
+            inputs: list[str],
+            model: str | None = None,
         ) -> list[list[float]]:
             payload: dict[str, object] = {"input": inputs}
             if model:
@@ -128,11 +146,13 @@ async def _embed_cosine_fallback(articles: list[dict[str, Any]]) -> list[dict[st
         q_vec = d_vecs = None
         async with httpx.AsyncClient(timeout=45) as client:
             try:
-                embed_url = "http://127.0.0.1:8004/v1/embeddings"
+                embed_url = "https://api.siliconflow.com/v1/embeddings"
                 q_vec = (await _embed_batch(client, embed_url, [RELEVANCE_QUERY]))[0]
                 d_vecs = await _embed_batch(client, embed_url, docs)
             except PROVIDER_FAIL_OPEN_ERRORS as e:
-                logger.debug("local_embedder_unavailable error=%r - trying API fallbacks", e)
+                logger.debug(
+                    "local_embedder_unavailable error=%r - trying API fallbacks", e
+                )
             if q_vec is None or d_vecs is None:
                 _mkey = resolve_key("MISTRAL_API_KEY").strip()
                 if not _mkey:
@@ -140,11 +160,15 @@ async def _embed_cosine_fallback(articles: list[dict[str, Any]]) -> list[dict[st
                 _murl = "https://api.mistral.ai/v1/embeddings"
                 _mh = {"Authorization": f"Bearer {_mkey}"}
                 q_resp = await client.post(
-                    _murl, json={"model": "mistral-embed", "input": [RELEVANCE_QUERY]}, headers=_mh
+                    _murl,
+                    json={"model": "mistral-embed", "input": [RELEVANCE_QUERY]},
+                    headers=_mh,
                 )
                 q_resp.raise_for_status()
                 q_vec = q_resp.json()["data"][0]["embedding"]
-                d_resp = await client.post(_murl, json={"model": "mistral-embed", "input": docs}, headers=_mh)
+                d_resp = await client.post(
+                    _murl, json={"model": "mistral-embed", "input": docs}, headers=_mh
+                )
                 d_resp.raise_for_status()
                 d_vecs = [d["embedding"] for d in d_resp.json()["data"]]
 

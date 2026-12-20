@@ -64,17 +64,17 @@ def configure_providers(has_openrouter_credits: bool = True) -> None:
     # OpenRouter - different limits based on credit status
     or_rpd = 1000 if has_openrouter_credits else 50
     PROVIDERS = [
-        # ── Tier 1: LOCAL ALWAYS FIRST (free, self-hosted Qwen3) ──
+        # ── Tier 1: HOSTED SiliconFlow Qwen3-Embedding-8B (no local lanes) ──
         ProviderLimit(
-            id="qwen3_4b_local",
-            name="Qwen3-Embedding-4B local",
-            model="qwen3-embedding-4b",
-            dims=2560,
-            base_url=os.getenv("QWEN_EMBED_URL", "http://127.0.0.1:8004/v1") + "/embeddings",
-            key_env="",
-            rpm=99999,
+            id="qwen3_8b_siliconflow",
+            name="Qwen3-Embedding-8B via SiliconFlow (hosted)",
+            model="Qwen/Qwen3-Embedding-8B",
+            dims=4096,
+            base_url="https://api.siliconflow.com/v1/embeddings",
+            key_env="SILICONFLOW_API_KEY",
+            rpm=120,
             rpd=99999,
-            free=True,
+            free=False,
             priority=120,
         ),
         # 2026-08-29 consolidation: the qwen3_06b_local provider (:8007)
@@ -85,8 +85,8 @@ def configure_providers(has_openrouter_credits: bool = True) -> None:
             name="Qwen3-Embedding-8B via OpenRouter (paid backup)",
             model="qwen/qwen3-embedding-8b",
             # Native qwen3-embedding-8b output is 4096d; normalize_dims() in
-            # embed_tiers truncates to the 2560d collection contract on the
-            # way in. Declared >=2560 so the min_dims filter keeps it eligible.
+            # embed_tiers truncates to the 4096d collection contract on the
+            # way in. Declared >=4096 so the min_dims filter keeps it eligible.
             dims=4096,
             base_url="https://openrouter.ai/api/v1/embeddings",
             key_env="OPENROUTER_BACKUP_API_KEY",
@@ -99,7 +99,9 @@ def configure_providers(has_openrouter_credits: bool = True) -> None:
         ProviderLimit(
             id="qwen3_free_openrouter",
             name="LFM2.5-Embedding-350M free via OpenRouter (main acct, 1024-dim)",
-            model=os.getenv("OPENROUTER_FREE_EMBED_MODEL", "liquid/lfm-2.5-embedding-350m:free"),
+            model=os.getenv(
+                "OPENROUTER_FREE_EMBED_MODEL", "liquid/lfm-2.5-embedding-350m:free"
+            ),
             dims=1024,
             base_url="https://openrouter.ai/api/v1/embeddings",
             key_env="OPENROUTER_API_KEY",
@@ -137,7 +139,9 @@ class RateTracker:
 
     def __init__(self) -> None:
         self._redis = None
-        self._memory: dict[str, dict[str, int]] = {}  # provider_id → {minute, day, total}
+        self._memory: dict[
+            str, dict[str, int]
+        ] = {}  # provider_id → {minute, day, total}
         self._last_flush: dict[str, float] = {}
 
     async def _connect(self) -> None:
@@ -213,10 +217,14 @@ class RateTracker:
         minute_margin = int(provider.rpm * 0.9)
 
         if counts["day"] >= day_margin:
-            logger.debug(f"{provider.name}: daily limit approached ({counts['day']}/{provider.rpd})")
+            logger.debug(
+                f"{provider.name}: daily limit approached ({counts['day']}/{provider.rpd})"
+            )
             return False
         if counts["minute"] >= minute_margin:
-            logger.debug(f"{provider.name}: RPM limit approached ({counts['minute']}/{provider.rpm})")
+            logger.debug(
+                f"{provider.name}: RPM limit approached ({counts['minute']}/{provider.rpm})"
+            )
             return False
 
         return True
@@ -269,7 +277,9 @@ class EmbeddingCache:
     """
 
     def __init__(self, max_size: int = 10000) -> None:
-        self._cache: dict[str, tuple[list[float], str]] = {}  # hash → (vector, provider)
+        self._cache: dict[
+            str, tuple[list[float], str]
+        ] = {}  # hash → (vector, provider)
         self._max = max_size
         self._hits = 0
         self._misses = 0
@@ -380,9 +390,13 @@ class EmbeddingDispatcher:
         self.cache.load_from_redis()
         # Local embedders are the self-hosted Qwen3 llama.cpp server
         # (:8004) — no in-process model to preload.
-        logger.info("Embed providers: local Qwen3 4B first, OR paid 8B backup, OR free LFM")
+        logger.info(
+            "Embed providers: SiliconFlow 8B first, OR paid 8B backup, OR free LFM"
+        )
 
-    async def embed(self, texts: list[str], task: str = "default") -> tuple[list[list[float]], str]:
+    async def embed(
+        self, texts: list[str], task: str = "default"
+    ) -> tuple[list[list[float]], str]:
         """Smart embed with quality-tier routing.
 
         task: 'scam_detection', 'user_search', 'news_ingestion', 'bulk_ingestion', etc.
@@ -416,26 +430,13 @@ class EmbeddingDispatcher:
         for p in sorted(self._providers, key=lambda x: -x.priority):
             # Tier filter: only use providers allowed for this task
             # Local/hash always available as fallback
-            if allowed and p.id not in allowed and p.id not in ("qwen3_4b_local", "hash"):
+            if allowed and p.id not in allowed and p.id != "hash":
                 continue
             # Dimension filter
-            if p.dims < min_dims and p.id not in ("qwen3_4b_local", "hash"):
+            if p.dims < min_dims and p.id != "hash":
                 continue
 
             if not await self.tracker.can_call(p):
-                continue
-
-            # ── Local ──
-            if p.id == "qwen3_4b_local":
-                try:
-                    vecs = await self._embed_local(to_embed, provider_id=p.id)
-                    if vecs:
-                        await self.tracker.record(p)
-                        provider_name = p.name
-                        vectors = vecs
-                        break
-                except Exception as e:
-                    logger.warning(f"Local: {e}")
                 continue
 
             # ── Hash ──
@@ -447,7 +448,9 @@ class EmbeddingDispatcher:
                 break
 
             # ── API providers ──
-            key = os.environ.get(p.key_env, "") or os.environ.get(p.key_env.replace("_KEY", "_API_KEY"), "")
+            key = os.environ.get(p.key_env, "") or os.environ.get(
+                p.key_env.replace("_KEY", "_API_KEY"), ""
+            )
             if not key or len(key) < 10:
                 continue
 
@@ -501,7 +504,9 @@ class EmbeddingDispatcher:
 
         return result, provider_name
 
-    async def _embed_api(self, p: ProviderLimit, key: str, texts: list[str]) -> list[list[float]] | None:
+    async def _embed_api(
+        self, p: ProviderLimit, key: str, texts: list[str]
+    ) -> list[list[float]] | None:
         import httpx
 
         # Gemini uses different auth (key in query param) and different payload format
@@ -545,40 +550,19 @@ class EmbeddingDispatcher:
             data = r.json()
             return [e.get("embedding", []) for e in data.get("data", [])]
 
-    async def _embed_local(self, texts: list[str], provider_id: str = "qwen3_4b_local") -> list[list[float]] | None:
-        """Embed via the self-hosted Qwen3-Embedding-4B llama.cpp server
-        (:8004). OpenAI-compatible /v1/embeddings; output already 2560-dim
-        matching our collections. 2026-08-29: the 0.6B fast lane (:8007) is
-        retired — this is the only local embedder."""
-        import os as _os
-
-        base = _os.getenv("QWEN_EMBED_URL", "http://127.0.0.1:8004/v1")
-        model = "qwen3-embedding-4b"
-        try:
-            import httpx as _httpx
-
-            async with _httpx.AsyncClient(timeout=60) as client:
-                r = await client.post(
-                    f"{base.rstrip('/')}/embeddings",
-                    json={"input": texts, "model": model},
-                )
-                r.raise_for_status()
-                data = r.json()
-            out = []
-            for item in sorted(data.get("data", []), key=lambda d: d.get("index", 0)):
-                out.append([float(x) for x in item["embedding"]])
-            return out or None
-        except Exception as e:
-            logger.warning(f"Local embed ({provider_id}): {e}")
-            return None
-
     def _embed_hash(self, texts: list[str]) -> list[list[float]]:
         import numpy as np
 
         vecs = []
         for t in texts:
-            h = hashlib.sha256(t.encode()).digest() + hashlib.sha256(("v2:" + t).encode()).digest()
-            v = [(int.from_bytes(h[i : i + 4], "big") / 2**32) * 2 - 1 for i in range(0, min(len(h), 1536), 4)]
+            h = (
+                hashlib.sha256(t.encode()).digest()
+                + hashlib.sha256(("v2:" + t).encode()).digest()
+            )
+            v = [
+                (int.from_bytes(h[i : i + 4], "big") / 2**32) * 2 - 1
+                for i in range(0, min(len(h), 1536), 4)
+            ]
             while len(v) < 384:
                 v.append(0.0)
             v = v[:384]
@@ -601,7 +585,7 @@ class EmbeddingDispatcher:
         return {
             "providers": len(self._providers),
             "free_providers": available,
-            "local_embedders": ["qwen3_4b_local"],
+            "hosted_embedders": ["qwen3_8b_siliconflow"],
         }
 
 

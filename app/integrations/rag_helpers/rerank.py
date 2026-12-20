@@ -2,7 +2,7 @@
 
 Single serving tier on Talos (llama.cpp systemd service):
 
-* ``deep``  — Qwen3-Reranker-4B Q6_K  on 127.0.0.1:8003 (ingestion scoring,
+* ``deep``  — Qwen3-Reranker-8B Q6_K  on 127.0.0.1:8003 (ingestion scoring,
   graph enrichment, consumer search/news — quality first).
 
 2026-08-29 CONSOLIDATION: the 0.6B fast server (:8008) is RETIRED. The
@@ -30,18 +30,22 @@ from typing import Any
 import httpx
 
 from app.core.logging import get_logger
+from app.integrations.rag_helpers.rerank_reorder import reorder_by_relevance
 from app.integrations.rag_helpers.tracing import trace_span
 
 log = get_logger(__name__)
 
 # ── Tier endpoints ──────────────────────────────────────────────────────────
 # deep: Qwen3 Reranker 4B Q6_K via llama.cpp (systemd qwen-reranker.service)
-RERANK_URL: str = os.getenv("RERANK_URL", "http://127.0.0.1:8003")
+RERANK_MODEL: str = os.getenv("RERANK_MODEL", "Qwen/Qwen3-Reranker-8B")
+RERANK_URL: str = os.getenv("RERANK_URL", "https://api.siliconflow.com/v1/rerank")
 # live: 2026-08-29 consolidation — the 0.6B fast server (:8008) is RETIRED.
 # The 'live' tier routes directly to qwen3-reranker-4B (:8003) — the same
 # endpoint as 'deep'. RERANK_URL_LIVE is kept as an env-overridable alias
 # (RERANK_URL_FAST) for compatibility with existing deployments.
-RERANK_URL_LIVE: str = os.getenv("RERANK_URL_FAST", "http://172.18.0.1:8025/v1/rerank")
+RERANK_URL_LIVE: str = os.getenv(
+    "RERANK_URL_FAST", "https://api.siliconflow.com/v1/rerank"
+)
 
 # ── Live-path budgets (Netcup RS: CPU-only, protect the vCPU budget) ───────
 LIVE_CANDIDATE_CAP: int = int(os.getenv("RERANK_LIVE_CANDIDATE_CAP", "40"))
@@ -211,7 +215,11 @@ async def _post_rerank(
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 url if url.endswith("/rerank") else f"{url.rstrip('/')}/rerank",
+                headers={
+                    "Authorization": f"Bearer {os.getenv('SILICONFLOW_API_KEY', '')}"
+                },
                 json={
+                    "model": RERANK_MODEL,
                     "query": apply_instruction(query),
                     "documents": documents,
                     "top_n": min(top_n, len(documents)),
@@ -220,10 +228,14 @@ async def _post_rerank(
             response.raise_for_status()
             results = response.json().get("results", [])
         clear_strain(url)  # healthy again
-        return [r for r in results if r.get("relevance_score", 0.0) >= _RERANK_NOISE_FLOOR]
+        return [
+            r for r in results if r.get("relevance_score", 0.0) >= _RERANK_NOISE_FLOOR
+        ]
     except (httpx.HTTPError, httpx.TimeoutException, ValueError) as exc:
         _record_strain(url)
-        log.debug("rerank_endpoint_failed url=%s model=%s err=%s", url, model_label, exc)
+        log.debug(
+            "rerank_endpoint_failed url=%s model=%s err=%s", url, model_label, exc
+        )
         return None
 
 
@@ -241,7 +253,7 @@ async def rerank_results(
         top_n: Maximum number of ranked results to return.
         tier: ``"live"`` (4B candidate-capped consumer path) or ``"deep"``
             (4B full-budget background path). Both tiers hit the same
-            Qwen3-Reranker-4B (:8003); the 0.6B lane was retired
+            Qwen3-Reranker-8B (:8003); the 0.6B lane was retired
             2026-08-29.
 
     Returns:
@@ -259,7 +271,7 @@ async def rerank_results(
             "rag.rerank.qwen3_live",
             {
                 "openinference.span.kind": "RERANKER",
-                "openinference.embedding.model": "Qwen3-Reranker-4B",
+                "openinference.embedding.model": "Qwen3-Reranker-8B",
                 "rerank.input_count": len(capped),
                 "rerank.top_n": top_n,
                 "rerank.tier": "live",
@@ -268,7 +280,9 @@ async def rerank_results(
             # Single rung: 4B (:8003) with a candidate cap — same endpoint
             # as deep. The 0.6B fast server (:8008) is retired (2026-08-29);
             # the old live→4B-fallback ladder collapsed into one call.
-            kept = await _post_rerank(RERANK_URL_LIVE, query, capped, top_n, LIVE_TIMEOUT_S, "4B")
+            kept = await _post_rerank(
+                RERANK_URL_LIVE, query, capped, top_n, LIVE_TIMEOUT_S, "4B"
+            )
             span.set_attribute("rerank.served_by", "4B" if kept is not None else "none")
             span.set_attribute("rerank.result_count", len(kept or []))
             span.set_attribute("rerank.vertical", detect_vertical(query) or "default")
@@ -279,42 +293,18 @@ async def rerank_results(
         "rag.rerank.qwen3",
         {
             "openinference.span.kind": "RERANKER",
-            "openinference.embedding.model": "Qwen3-Reranker-4B-Q6_K",
+            "openinference.embedding.model": "Qwen3-Reranker-8B-Q6_K",
             "rerank.input_count": len(documents),
             "rerank.top_n": top_n,
             "rerank.tier": "deep",
         },
     ) as span:
-        kept = await _post_rerank(RERANK_URL, query, documents, top_n, DEEP_TIMEOUT_S, "4B")
+        kept = await _post_rerank(
+            RERANK_URL, query, documents, top_n, DEEP_TIMEOUT_S, "4B"
+        )
         span.set_attribute("rerank.result_count", len(kept or []))
         span.set_attribute("rerank.vertical", detect_vertical(query) or "default")
         return kept or []
-
-
-def reorder_by_relevance(items: list[Any], reranked: list[dict[str, Any]], top_n: int) -> list[Any]:
-    """Reorder *items* (index-aligned with the rerank request) by Qwen3
-    relevance, mutating each item's ``final_score`` and
-    ``metadata["rerank_score"]``.
-
-    Args:
-        items: Retrieved hit objects (duck-typed: need ``final_score`` and
-            ``metadata`` attributes).
-        reranked: Output of :func:`rerank_results` (``index`` + ``relevance_score``).
-        top_n: Truncate the reordered list to this many items.
-
-    Returns:
-        Reordered items (``[]`` when nothing survived the ``> 0.0`` filter).
-    """
-    ordered: list[Any] = []
-    for item in sorted(reranked, key=lambda x: -x["relevance_score"]):
-        idx = item["index"]
-        if 0 <= idx < len(items):
-            hit = items[idx]
-            score = float(item["relevance_score"])
-            hit.final_score = score
-            hit.metadata = {**hit.metadata, "rerank_score": round(score, 4)}
-            ordered.append(hit)
-    return ordered[:top_n]
 
 
 __all__ = [

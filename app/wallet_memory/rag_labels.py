@@ -28,8 +28,8 @@ import httpx
 
 from app.core.logging import get_logger
 from app.integrations.rugbrain_client import (
-    _deepinfra_embed,
     _qdrant_base,
+    _siliconflow_embed,
     rugbrain_ingest,
     rugbrain_search,
 )
@@ -37,7 +37,7 @@ from app.integrations.rugbrain_client import (
 log = get_logger(__name__)
 
 WALLET_LABELS_COLLECTION = "wallet_labels"
-_EMBED_DIM = 2560  # DeepInfra Qwen3-Embedding-4B, matches the Qdrant corpus
+_EMBED_DIM = 4096  # SiliconFlow Qwen3-Embedding-8B, matches the Qdrant corpus
 _SUGGESTIONS_KEY = "wm:rag:suggestions"  # Redis set of pending auto-suggestions
 
 
@@ -95,7 +95,7 @@ async def _qdrant_direct_upsert(
     metadata: dict[str, Any],
 ) -> bool:
     """Upsert one point into ``wallet_labels`` with a locally-computed vector."""
-    vector = await _deepinfra_embed(content)
+    vector = await _siliconflow_embed(content)
     if not vector:
         return False
     if not await _ensure_collection():
@@ -133,8 +133,8 @@ async def embed_wallet_label(label: dict[str, Any]) -> bool:
     """Embed a wallet label in Qdrant ``wallet_labels`` collection for semantic search.
 
     Lane 1: rugbrain ``POST /api/v1/ingest`` (embeds server-side).
-    Lane 2 (container fallback): direct Qdrant upsert with a DeepInfra
-    Qwen3-Embedding-4B vector — same pattern as ``rugbrain_search``.
+    Lane 2 (container fallback): direct Qdrant upsert with a SiliconFlow
+    Qwen3-Embedding-8B vector — same pattern as ``rugbrain_search``.
     """
     content = _label_text(label)
     if not content.strip(" ="):
@@ -173,7 +173,9 @@ async def search_similar_labels(query: str, limit: int = 10) -> list[dict[str, A
     """
     if not query:
         return []
-    return await rugbrain_search(query, collections=[WALLET_LABELS_COLLECTION], limit=limit)
+    return await rugbrain_search(
+        query, collections=[WALLET_LABELS_COLLECTION], limit=limit
+    )
 
 
 async def auto_expand_labels(address: str, chain: str) -> list[dict[str, Any]]:
@@ -260,7 +262,9 @@ async def _record_suggestions(suggestions: list[dict[str, Any]]) -> None:
             if key not in known:
                 existing.append(s)
                 known.add(key)
-        await storage.redis_set(_SUGGESTIONS_KEY, json.dumps(existing[-1000:]), ttl=30 * 86400)
+        await storage.redis_set(
+            _SUGGESTIONS_KEY, json.dumps(existing[-1000:]), ttl=30 * 86400
+        )
     except Exception as e:
         log.debug("suggestion_record_failed err=%s", e)
 
@@ -268,7 +272,9 @@ async def _record_suggestions(suggestions: list[dict[str, Any]]) -> None:
 # ── Scheduled sync (lifespan, every 6h) ──────────────────────────────────
 
 
-async def _recent_labeled_wallets(hours: int = 6, limit: int = 500) -> list[dict[str, Any]]:
+async def _recent_labeled_wallets(
+    hours: int = 6, limit: int = 500
+) -> list[dict[str, Any]]:
     """Fetch wallets labeled/updated in ClickHouse within the last ``hours``."""
     from app.wallet_memory.storage import get_storage
 
@@ -314,7 +320,11 @@ async def run_label_sync(hours: int | None = None) -> dict[str, Any]:
 
     Scheduled every 6 hours from ``app/lifespan.py``. Never raises.
     """
-    window = hours if hours is not None else max(1, int(os.getenv("RMI_WALLET_LABEL_SYNC_HOURS", "6")))
+    window = (
+        hours
+        if hours is not None
+        else max(1, int(os.getenv("RMI_WALLET_LABEL_SYNC_HOURS", "6")))
+    )
     wallets = await _recent_labeled_wallets(hours=window)
     embedded = 0
     suggestions = 0

@@ -31,7 +31,16 @@ def test_no_gemini_mistral_nvidia_bge_anywhere():
     configure_providers(has_openrouter_credits=True)
     d = get_dispatcher_sync()
     ids = {p.id for p in d._providers}
-    for banned in ("gemini_1", "gemini_2", "gemini_3", "mistral", "nv_direct", "nv_openrouter", "bge_m3", "local_bge"):
+    for banned in (
+        "gemini_1",
+        "gemini_2",
+        "gemini_3",
+        "mistral",
+        "nv_direct",
+        "nv_openrouter",
+        "bge_m3",
+        "local_bge",
+    ):
         assert banned not in ids, f"stale provider {banned} still registered"
 
 
@@ -70,11 +79,19 @@ def test_local_first_priorities():
     configure_providers(True)
     d = get_dispatcher_sync()
     by_id = {p.id: p for p in d._providers}
-    assert by_id["qwen3_4b_local"].priority > by_id["qwen3_8b_openrouter_paid"].priority
-    assert by_id["qwen3_4b_local"].priority > by_id["qwen3_free_openrouter"].priority
-    # locals are free-flagged and use no API key
-    assert by_id["qwen3_4b_local"].free
-    assert not by_id["qwen3_4b_local"].key_env
+    sf = by_id["qwen3_8b_siliconflow"]
+    assert sf.priority > by_id["qwen3_8b_openrouter_paid"].priority
+    assert sf.priority > by_id["qwen3_free_openrouter"].priority
+    # the only corpus lane is hosted SiliconFlow 8B (no local lanes)
+    assert sf.key_env == "SILICONFLOW_API_KEY"
+    assert sf.base_url.startswith("https://api.siliconflow.com")
+
+
+def test_retired_local_tiers_are_gone():
+    configure_providers(True)
+    d = get_dispatcher_sync()
+    by_id = {p.id: p for p in d._providers}
+    assert "qwen3_4b_local" not in by_id
     # 2026-08-29: the 0.6B provider is gone from the registry
     assert "qwen3_06b_local" not in by_id
 
@@ -100,7 +117,7 @@ def test_all_dims_match_collection():
         if p.dims < et.COLLECTION_DIM:
             # Sub-dim providers (e.g. 1024-d free LFM) are allowed in the
             # registry but MUST be excluded from corpus dispatch by the
-            # min-dims filter — they can never feed the 2560-d collection.
+            # min-dims filter — they can never feed the 4096-d collection.
             assert p.dims < min_dims, f"{p.id} sub-dim but not filtered by min_dims"
 
 
@@ -108,7 +125,13 @@ def test_all_dims_match_collection():
 
 
 def test_corpus_tasks_map_to_deep():
-    for task in ("corpus_search", "user_search", "scam_detection", "news_ingestion", "rag_ingest"):
+    for task in (
+        "corpus_search",
+        "user_search",
+        "scam_detection",
+        "news_ingestion",
+        "rag_ingest",
+    ):
         assert et.get_tier(task) == "deep"
         assert et.is_corpus_task(task)
 
@@ -144,7 +167,7 @@ def test_fast_tier_routes_to_4b():
 
 
 def test_normalize_truncates_and_renormalizes():
-    v = [0.5] * 2560  # e.g. native 4B output at full dims
+    v = [0.5] * 4096  # e.g. native 4B output at full dims
     out = et.normalize_dims(v)
     assert len(out) == et.COLLECTION_DIM
     norm = sum(x * x for x in out) ** 0.5
@@ -152,7 +175,7 @@ def test_normalize_truncates_and_renormalizes():
 
 
 def test_normalize_passthrough_at_target():
-    v = [1.0] + [0.0] * 2559
+    v = [1.0] + [0.0] * 4095
     assert et.normalize_dims(v) == v
 
 
@@ -173,10 +196,13 @@ async def test_embed_prefers_local_and_normalizes(monkeypatch):
     monkeypatch.setattr(EmbeddingCache, "load_from_redis", lambda self: None)
     monkeypatch.setattr(EmbeddingCache, "set", lambda self, *a, **k: None)
     monkeypatch.setattr(RateTracker, "_connect", AsyncMock())
+    monkeypatch.setenv("SILICONFLOW_API_KEY", "sk-test-0000000000")
     configure_providers(True)
     d = await get_dispatcher()
     monkeypatch.setattr(d.cache, "get", lambda t: None, raising=False)
-    monkeypatch.setattr(d.tracker, "can_call", AsyncMock(return_value=True), raising=False)
+    monkeypatch.setattr(
+        d.tracker, "can_call", AsyncMock(return_value=True), raising=False
+    )
     monkeypatch.setattr(d.tracker, "record", AsyncMock(), raising=False)
 
     sent: dict = {}
@@ -188,8 +214,8 @@ async def test_embed_prefers_local_and_normalizes(monkeypatch):
             return None
 
         def json(self):
-            # Local qwen3-embedding-4b native output is 2560-d (collection contract)
-            return {"data": [{"index": 0, "embedding": [0.5] * 2560}]}
+            # Local qwen3-embedding-8b native output is 4096-d (collection contract)
+            return {"data": [{"index": 0, "embedding": [0.5] * 4096}]}
 
     class FakeHttp:
         async def __aenter__(self):
@@ -198,7 +224,7 @@ async def test_embed_prefers_local_and_normalizes(monkeypatch):
         async def __aexit__(self, *exc):
             return None
 
-        async def post(self, url, json=None):
+        async def post(self, url, json=None, headers=None):
             sent["url"] = url
             return FakeResp()
 
@@ -206,5 +232,5 @@ async def test_embed_prefers_local_and_normalizes(monkeypatch):
     vecs, provider = await d.embed(["hello world"], task="user_search")
     assert vecs, "no vectors returned"
     assert len(vecs[0]) == et.COLLECTION_DIM
-    assert "4B" in provider  # dispatcher returns provider NAME, not id
-    assert ":8004" in sent["url"] or "8004" in sent["url"]
+    assert "8B" in provider  # dispatcher returns provider NAME, not id
+    assert "siliconflow" in sent["url"]

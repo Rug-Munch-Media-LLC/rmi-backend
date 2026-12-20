@@ -1,7 +1,7 @@
 """
 Cross-Encoder Reranker Module
 
-Local cross-encoder reranker using Qwen/Qwen3-Reranker-4B (the same model served
+Local cross-encoder reranker using Qwen/Qwen3-Reranker-8B (the same model served
 by the local llama.cpp lane on :8003) for CPU inference.
 Part of a 3-stage RAG pipeline: vector search (stage 1) -> cross-encoder (stage 2) -> LLM reranking (stage 3).
 
@@ -24,7 +24,7 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-_MODEL_NAME = "Qwen/Qwen3-Reranker-4B"
+_MODEL_NAME = "Qwen/Qwen3-Reranker-8B"
 _INFERENCE_TIMEOUT_SECS = 10
 _CROSS_ENCODER_WEIGHT = 0.6
 _VECTOR_SIM_WEIGHT = 0.4
@@ -56,7 +56,7 @@ def _min_max_normalize(scores: list[float]) -> list[float]:
 
 
 class CrossEncoderReranker:
-    """Cross-encoder reranker powered by Qwen/Qwen3-Reranker-4B.
+    """Cross-encoder reranker powered by Qwen/Qwen3-Reranker-8B.
 
     Lazy-loads the model on first use (or via ``warm_up()``).
     Use ``get_reranker()`` to obtain the singleton instance.
@@ -106,7 +106,7 @@ class CrossEncoderReranker:
         # Check for quantized ONNX model first
         import os as _os
 
-        _onnx_path = "/app/data/models/qwen3-reranker-4b-onnx"
+        _onnx_path = "/app/data/models/qwen3-reranker-8b-onnx"
         _onnx_model = _os.path.join(_onnx_path, "model.onnx")
 
         if _os.path.exists(_onnx_model):
@@ -125,7 +125,9 @@ class CrossEncoderReranker:
                 )
                 self._model_type = "onnx"
             except ImportError:
-                logger.warning("ONNX model found but optimum not installed. Falling back to fp32.")
+                logger.warning(
+                    "ONNX model found but optimum not installed. Falling back to fp32."
+                )
                 self._load_fp32_model()
                 return
 
@@ -159,7 +161,10 @@ class CrossEncoderReranker:
         # Rough memory estimate: parameter count * 4 bytes (fp32)
         try:
             inner_model = self._model.model
-            total_params = sum(p.numel() for p in (inner_model.parameters() if inner_model is not None else []))
+            total_params = sum(
+                p.numel()
+                for p in (inner_model.parameters() if inner_model is not None else [])
+            )
             self._memory_estimate_mb = round(total_params * 4 / (1024 * 1024), 1)
         except (ConnectionError, OSError, TimeoutError):
             self._memory_estimate_mb = 420.0
@@ -349,7 +354,9 @@ class CrossEncoderReranker:
                 enriched["cross_score"] = None
                 enriched["cross_score_normalized"] = None
                 enriched["combined_score"] = round(vector_sims[i], 4)
-                enriched["reasoning"] = "Vector-only ranking (cross-encoder unavailable)"
+                enriched["reasoning"] = (
+                    "Vector-only ranking (cross-encoder unavailable)"
+                )
                 results.append(enriched)
 
         # Sort descending by combined_score

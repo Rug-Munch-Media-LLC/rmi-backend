@@ -1,8 +1,8 @@
 """RugMaps Phase 0→1 seeder — populate the ``rgm_wallets`` Qdrant collection.
 
 Reads labeled wallets from ClickHouse (``wallet_memory.wallet_labels``),
-embeds the label text via the Qwen3-Embedding-4B llama.cpp endpoint (
-2560-dim), and upserts named ``dense`` vectors into the ``rgm_wallets``
+embeds the label text via the Qwen3-Embedding-8B llama.cpp endpoint (
+4096-dim), and upserts named ``dense`` vectors into the ``rgm_wallets``
 collection.
 
 Notes
@@ -15,7 +15,7 @@ Notes
 - Point IDs are deterministic UUIDs (``uuid5`` over ``chain:address``) so
   re-running the seeder is idempotent — the same point is replaced.
 - Embeddings are batched through llama.cpp's OpenAI-compatible
-  ``/embeddings`` endpoint (model ``qwen3-embedding-4b`` = 2560-dim).
+  ``/embeddings`` endpoint (model ``qwen3-embedding-8b`` = 4096-dim).
 
 Usage (CLI wrapper):
     python scripts/ops/rugmaps_seed_wallets.py --limit 10000
@@ -41,7 +41,7 @@ from app.domains.rugmaps.qdrant import COLLECTIONS, DENSE_VECTOR_NAME
 logger = get_logger(__name__)
 
 WALLET_COLLECTION = "rgm_wallets"
-EMBEDDING_MODEL = "qwen3-embedding-4b"
+EMBEDDING_MODEL = "qwen3-embedding-8b"
 EMBED_BATCH = 64  # texts per Qwen3 request
 UPSERT_BATCH = 128  # points per Qdrant upsert
 
@@ -95,7 +95,7 @@ def _point_id(chain: str, address: str) -> str:
 async def _embed_batch(
     client: httpx.AsyncClient, embed_url: str, texts: list[str]
 ) -> list[list[float]]:
-    """Embed one batch via Qwen3-4B; returns 2560-dim vectors.
+    """Embed one batch via Qwen3-4B; returns 4096-dim vectors.
 
     Falls back to a zero vector per failed text so a single bad request
     does not abort the whole seed.
@@ -143,8 +143,8 @@ async def seed_wallets(
         if embed_url is not None
         else resolve_service_url(
             "EMBEDDER_URL",
-            docker="http://127.0.0.1:8004/v1",
-            local="http://127.0.0.1:8005/v1",
+            docker="https://api.siliconflow.com/v1",
+            local="https://api.siliconflow.com/v1",
         )
     ).rstrip("/")
     table = os.getenv("RGM_SEED_TABLE", "wallet_memory.wallet_labels")

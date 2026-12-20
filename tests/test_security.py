@@ -42,23 +42,23 @@ class TestProviderConfiguration:
             if "openrouter" in p.id:
                 assert p.rpd == 1000
 
-    def test_provider_has_local_first(self):
-        """Local Qwen3-4B provider is present and highest priority (Tier 1)."""
+    def test_provider_has_hosted_first(self):
+        """Hosted SiliconFlow Qwen3-Embedding-8B is the highest-priority lane."""
         from app.rate_limiter import PROVIDERS, configure_providers
 
         configure_providers(has_openrouter_credits=True)
-        local = [p for p in PROVIDERS if p.id == "qwen3_4b_local"]
-        assert len(local) == 1
-        assert local[0].free is True
-        assert local[0].priority == max(p.priority for p in PROVIDERS)
+        hosted = [p for p in PROVIDERS if p.id == "qwen3_8b_siliconflow"]
+        assert len(hosted) == 1
+        assert hosted[0].key_env == "SILICONFLOW_API_KEY"
+        assert hosted[0].priority == max(p.priority for p in PROVIDERS)
 
-    def test_provider_has_local_fallback(self):
-        """Provider list includes local Qwen3 fallback and hash last resort."""
+    def test_provider_has_hosted_fallback(self):
+        """Provider list includes the hosted 8B lane and hash last resort."""
         from app.rate_limiter import PROVIDERS, configure_providers
 
         configure_providers()
         ids = [p.id for p in PROVIDERS]
-        assert "qwen3_4b_local" in ids
+        assert "qwen3_8b_siliconflow" in ids
         assert "hash" in ids
 
 
@@ -216,7 +216,9 @@ def test_internal_api_key():
     """INTERNAL_API_KEY is a non-empty string."""
     import os
 
-    with patch.dict(os.environ, {"RMI_INTERNAL_KEY": "test-internal-key-12345"}, clear=False):
+    with patch.dict(
+        os.environ, {"RMI_INTERNAL_KEY": "test-internal-key-12345"}, clear=False
+    ):
         # Force reload the module to pick up the env var
         import importlib
 

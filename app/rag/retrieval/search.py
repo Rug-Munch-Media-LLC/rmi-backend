@@ -238,7 +238,11 @@ class HybridRetriever:
         )
     """
 
-    def __init__(self, expander: QueryExpander | None = None, scorer: RelevanceScorer | None = None) -> None:
+    def __init__(
+        self,
+        expander: QueryExpander | None = None,
+        scorer: RelevanceScorer | None = None,
+    ) -> None:
         self._expander = expander or QueryExpander()
         self._scorer = scorer or RelevanceScorer()
 
@@ -265,7 +269,7 @@ class HybridRetriever:
             expand: Whether to expand the query with synonyms (incl. bigram
                 phrase expansion).
             rerank: Whether to rerank candidates with the Qwen3
-                cross-encoder (Qwen3-Reranker-4B, local :8003) before returning.
+                cross-encoder (Qwen3-Reranker-8B, local :8003) before returning.
                 The underlying ``three_pillar_search`` ALREADY runs the
                 mandatory cross-encoder rerank, so this pass only fires when
                 the engine could not (single hit / reranker unreachable).
@@ -320,11 +324,17 @@ class HybridRetriever:
             # undo the cross-encoder's work. Only the legacy path that did not
             # rerank (single hit, reranker unreachable, or no engine) falls
             # through to the optional second pass below.
-            engine_reranked = any((h.metadata or {}).get("rerank_score") is not None for h in scored)
+            engine_reranked = any(
+                (h.metadata or {}).get("rerank_score") is not None for h in scored
+            )
             if engine_reranked:
-                scored.sort(key=lambda s: -float((s.metadata or {}).get("rerank_score", 0.0)))
+                scored.sort(
+                    key=lambda s: -float((s.metadata or {}).get("rerank_score", 0.0))
+                )
                 for h in scored:
-                    h.final_score = float((h.metadata or {}).get("rerank_score", h.final_score))
+                    h.final_score = float(
+                        (h.metadata or {}).get("rerank_score", h.final_score)
+                    )
 
             # 3b. Graph-enhanced retrieval (best-effort): if the knowledge
             # graph is available and the query mentions entities, enrich
@@ -338,7 +348,9 @@ class HybridRetriever:
                     graph_results = await kg.search_related(entities, limit=5)
                     if graph_results:
                         scored = _merge_with_graph_results(scored, graph_results)
-                        span.set_attribute("retrieval.graph_results", len(graph_results))
+                        span.set_attribute(
+                            "retrieval.graph_results", len(graph_results)
+                        )
                         span.set_attribute("retrieval.graph_boosted", True)
             except Exception as exc:
                 log.debug("graph_enrich_skipped err=%s", exc)
@@ -349,7 +361,9 @@ class HybridRetriever:
             # query. Graph-enriched hits added in step 3b ride along on the
             # engine rerank order (they carry an entity-match boost).
             if rerank and not engine_reranked and len(scored) > 1:
-                scored = await self._apply_rerank(query, scored, top_k, tier=rerank_tier)
+                scored = await self._apply_rerank(
+                    query, scored, top_k, tier=rerank_tier
+                )
 
             # 4a. When a wider pre-rerank pool was requested, truncate to
             # the post-rerank ``top_k`` here — the reranker (engine or
@@ -391,7 +405,7 @@ class HybridRetriever:
         Reorders hits by Qwen3 relevance (updating ``final_score``) and
         truncates to *top_n*. Fail-open: on any error or empty response the
         original ordering is returned unchanged. ``tier="live"`` and
-        ``"deep"`` both route through the Qwen3-Reranker-4B server (:8003)
+        ``"deep"`` both route through the Qwen3-Reranker-8B server (:8003)
         — the 0.6B fast tier was retired 2026-08-29.
         """
         if len(scored) < 2:

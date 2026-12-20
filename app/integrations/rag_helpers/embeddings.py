@@ -1,13 +1,13 @@
-"""Embedding utilities — DeepInfra primary, rugbrain HTTP fallback.
+"""Embedding utilities — SiliconFlow primary, rugbrain HTTP fallback.
 
-Primary embedder (2026-08-29 embed consolidation): DeepInfra
-Qwen/Qwen3-Embedding-4B via POST /v1/embeddings — native 2560-dim, the SAME
+Primary embedder (2026-08-29 embed consolidation): SiliconFlow
+Qwen/Qwen3-Embedding-8B via POST /v1/embeddings — native 4096-dim, the SAME
 model family the corpus was built with, so vectors stay index-compatible with
-every rmi-qdrant-v2 collection (verified 2560-dim Cosine on all of them).
+every rmi-qdrant-v2 collection (verified 4096-dim Cosine on all of them).
 
 Fallback ladder (in order):
-  1. DeepInfra API       (Qwen/Qwen3-Embedding-4B, 2560d) — CANONICAL primary
-  2. rugbrain /api/v1/embed (RAG_API_URL — itself runs DeepInfra-primary)
+  1. SiliconFlow API       (Qwen/Qwen3-Embedding-8B, 4096d) — CANONICAL primary
+  2. rugbrain /api/v1/embed (RAG_API_URL — itself runs SiliconFlow-primary)
   3. returns [] (caller degrades; no hash fallback)
 
 Dimension MUST match rugbrain's EMBEDDING_DIM and the Qdrant collection.
@@ -19,44 +19,33 @@ from typing import Final
 
 import httpx
 
+from app.core.siliconflow_secret import siliconflow_api_key
+
 logger = logging.getLogger(__name__)
 
-EMBED_MODEL_NAME: Final = "qwen3-embedding-4b"
-EMBEDDING_DIM: Final = 2560
+EMBED_MODEL_NAME: Final = "qwen3-embedding-8b"
+EMBEDDING_DIM: Final = 4096
 
-# DeepInfra primary lane (same model family as local :8004 ⇒ same vector space).
-DEEPINFRA_EMBED_URL: Final = os.getenv("DEEPINFRA_EMBED_URL", "https://api.deepinfra.com/v1/embeddings")
-DEEPINFRA_EMBED_MODEL: Final = os.getenv("DEEPINFRA_EMBED_MODEL", "Qwen/Qwen3-Embedding-4B")
+# SiliconFlow primary lane (same model family as local :8004 ⇒ same vector space).
+SILICONFLOW_EMBED_URL: Final = os.getenv(
+    "SILICONFLOW_EMBED_URL", "https://api.siliconflow.com/v1/embeddings"
+)
+SILICONFLOW_EMBED_MODEL: Final = os.getenv(
+    "SILICONFLOW_EMBED_MODEL", "Qwen/Qwen3-Embedding-8B"
+)
 
-# Secrets-file fallback for the DeepInfra lane (env var wins). Mirrors the
+# Secrets-file fallback for the SiliconFlow lane (env var wins). Mirrors the
 # pattern in rugbrain multi_embedder + rmi-codebase-mcp.
 _DEV_SKIP_LOAD = object()
 
 
-def _deepinfra_key() -> str:
-    """Resolve the DeepInfra API key: env var first, secrets-file fallback."""
-    val = os.getenv("DEEPINFRA_API_KEY", "").strip()
-    if val:
-        return val
-    for path in (
-        os.getenv("DEEPINFRA_KEY_FILE", ""),
-        "/run/secrets/deepinfra_api_key",
-        "/srv/secrets/deepinfra_api_key",
-    ):
-        if not path:
-            continue
-        try:
-            with open(path, encoding="utf-8") as fh:
-                key = fh.read().strip()
-            if key:
-                return key
-        except OSError:
-            continue
-    return ""
+def _siliconflow_key() -> str:
+    """Resolve the SiliconFlow API key: env var first, secrets-file fallback."""
+    return siliconflow_api_key()
 
 
 def _resize(vec: list[float], dim: int = EMBEDDING_DIM) -> list[float]:
-    """L2-normalize a vector and enforce the collection dim (2560).
+    """L2-normalize a vector and enforce the collection dim (4096).
 
     Larger-than-target vectors are MRL-truncate-down + renormalize (mirrors
     rugbrain dim_policy); undersized vectors fail loud per T04.
@@ -74,35 +63,42 @@ class RAGUnavailableError(Exception):
     """RAG system is unavailable."""
 
 
-async def _deepinfra_embed(text: str) -> list[float] | None:
-    """Embed via DeepInfra primary lane. None on any failure (fall through)."""
-    key = _deepinfra_key()
+def _embedding_from(payload: object) -> list[float] | None:
+    """First embedding out of a SiliconFlow embed response, resized; else None."""
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    if not data:
+        return None
+    vec = data[0].get("embedding")
+    if not isinstance(vec, list) or not vec:
+        return None
+    return _resize(vec)
+
+
+async def _siliconflow_embed(text: str) -> list[float] | None:
+    """Embed via SiliconFlow primary lane. None on any failure (fall through)."""
+    key = _siliconflow_key()
     if not key:
         return None
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             r = await client.post(
-                DEEPINFRA_EMBED_URL,
-                json={"model": DEEPINFRA_EMBED_MODEL, "input": [text[:32000]]},
+                SILICONFLOW_EMBED_URL,
+                json={"model": SILICONFLOW_EMBED_MODEL, "input": [text[:32000]]},
                 headers={"Authorization": f"Bearer {key}"},
             )
-            if r.status_code != 200:
-                logger.debug("deepinfra_embed_http_%s", r.status_code)
-                return None
-            data = r.json().get("data", [])
-            if not data:
-                return None
-            vec = data[0].get("embedding")
-            if not vec or not isinstance(vec, list):
-                return None
-            return _resize(vec)
     except Exception as exc:
-        logger.debug("deepinfra_embed_failed: %s", exc)
+        logger.debug("siliconflow_embed_failed: %s", exc)
         return None
+    if r.status_code != 200:
+        logger.debug("siliconflow_embed_http_%s", r.status_code)
+        return None
+    return _embedding_from(r.json())
 
 
 async def _rugbrain_embed(text: str) -> list[float]:
-    """Fall back to rugbrain POST /api/v1/embed (itself DeepInfra-primary)."""
+    """Fall back to rugbrain POST /api/v1/embed (itself SiliconFlow-primary)."""
     api_url = os.getenv("RAG_API_URL", "http://rugbrain-api:8012/api/v1")
     api_key = os.getenv("RMI_RAG_API_KEY", "")
     try:
@@ -120,15 +116,15 @@ async def _rugbrain_embed(text: str) -> list[float]:
 
 
 async def get_embedding(text: str, model: str = "") -> list[float]:
-    """Get an embedding vector — DeepInfra primary, rugbrain fallback.
+    """Get an embedding vector — SiliconFlow primary, rugbrain fallback.
 
-    Returns a 2560-dim float list, or [] when every lane fails (caller
+    Returns a 4096-dim float list, or [] when every lane fails (caller
     degrades; no hash fallback per T04).
     """
     if not text or not text.strip():
         return []
 
-    vec = await _deepinfra_embed(text)
+    vec = await _siliconflow_embed(text)
     if vec is not None:
         return vec
     return await _rugbrain_embed(text)
