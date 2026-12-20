@@ -117,7 +117,7 @@ async def test_strain_breaker_opens_after_threshold(monkeypatch) -> None:
         async def __aexit__(self, *exc) -> None:
             return None
 
-        async def post(self, url, json=None):
+        async def post(self, url, json=None, headers=None):
             http_calls.append(url)
             raise httpx.ConnectError("4B down")
 
@@ -185,7 +185,7 @@ async def test_noise_floor_filters_confident_irrelevant(monkeypatch) -> None:
         async def __aexit__(self, *exc) -> None:
             return None
 
-        async def post(self, url, json=None):
+        async def post(self, url, json=None, headers=None):
             return FakeResponse()
 
     monkeypatch.setattr(rr.httpx, "AsyncClient", FakeClient)
