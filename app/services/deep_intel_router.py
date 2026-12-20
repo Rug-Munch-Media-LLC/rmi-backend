@@ -18,7 +18,7 @@ Endpoints for:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -44,6 +44,15 @@ logger = get_logger("deep_intel_router")
 router = APIRouter(prefix="/api/v1/deep-intel", tags=["deep-intelligence"])
 
 SUPPORTED_CHAINS = ["sol", "eth", "bsc", "base", "arb", "polygon", "avax"]
+#: Validated chain query type. Literal (not Query(enum=...)): FastAPI 0.168
+#: rejects the extra kwarg with TypeError at import time (CI fastapi==0.168.3;
+#: local 0.141.1 accepted it), so the old form broke the whole router in CI.
+Chain = Literal["sol", "eth", "bsc", "base", "arb", "polygon", "avax"]
+# LOUD at import: the advertised list and the validated type must not drift.
+assert set(get_args(Chain)) == set(SUPPORTED_CHAINS), (
+    SUPPORTED_CHAINS,
+    get_args(Chain),
+)
 
 # ── Health ──────────────────────────────────────────────────────────────────
 
@@ -77,7 +86,7 @@ async def health() -> dict[str, str | list[str]]:
 @router.get("/deployer/{address}")
 async def api_deployer_reputation(
     address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Track EVERY token a deployer wallet has created across ALL chains."""
     try:
@@ -96,7 +105,7 @@ async def api_preflight_simulate(
     token_address: str,
     wallet: str = Query("0x0000000000000000000000000000000000000000"),
     amount_usd: float = Query(100, ge=1, le=1000000),
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Simulate buy AND sell to show real costs, slippage, taxes, net P&L."""
     try:
@@ -113,7 +122,7 @@ async def api_preflight_simulate(
 @router.get("/liquidity-lock/{token_address}")
 async def api_liquidity_lock(
     token_address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Analyze liquidity lock authenticity - not just 'is it locked?' but meaningful analysis."""
     try:
@@ -130,7 +139,7 @@ async def api_liquidity_lock(
 @router.get("/volume-authenticity/{token_address}")
 async def api_volume_authenticity(
     token_address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Detect wash trading, fake volume, bot vs organic trading."""
     try:
@@ -147,7 +156,7 @@ async def api_volume_authenticity(
 @router.get("/slow-rug/{token_address}")
 async def api_slow_rug_detector(
     token_address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Detect gradual LP removal, fee increases, slow ownership transfers."""
     try:
@@ -164,7 +173,7 @@ async def api_slow_rug_detector(
 @router.get("/funding-source/{address}")
 async def api_funding_source(
     address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Trace where wallets got their initial ETH/SOL. Detect CEX, mixers, fresh wallets."""
     try:
@@ -181,7 +190,7 @@ async def api_funding_source(
 @router.get("/ownership-theater/{token_address}")
 async def api_ownership_theater(
     token_address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Detect fake renunciation: hidden admin roles, upgradeable proxies, remaining privileges."""
     try:
@@ -199,7 +208,7 @@ async def api_ownership_theater(
 async def api_exit_liquidity(
     token_address: str,
     position_usd: float = Query(1000, ge=1, le=10000000),
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Can you actually sell? Depth analysis, cascade simulation, recovery rate."""
     try:
@@ -216,7 +225,7 @@ async def api_exit_liquidity(
 @router.get("/lifespan/{token_address}")
 async def api_lifespan_predictor(
     token_address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """AI-driven survival analysis. Predict 7d/30d/90d survival probability."""
     try:
@@ -233,7 +242,7 @@ async def api_lifespan_predictor(
 @router.get("/post-purchase/{token_address}")
 async def api_post_purchase_monitor(
     token_address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Live risk monitoring - detect contract changes, fee increases, liquidity drops."""
     try:
@@ -250,7 +259,7 @@ async def api_post_purchase_monitor(
 @router.get("/cross-chain/{address}")
 async def api_cross_chain_identity(
     address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Same entity, multiple chains. Detect deployer patterns across chains."""
     try:
@@ -267,7 +276,7 @@ async def api_cross_chain_identity(
 @router.get("/social-correlation/{token_address}")
 async def api_social_onchain_correlation(
     token_address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> Any:
     """Map hype cycle: wallet activity vs social mentions. Coordinated pump detection."""
     try:
@@ -284,7 +293,7 @@ async def api_social_onchain_correlation(
 @router.get("/full-report/{token_address}")
 async def api_full_report(
     token_address: str,
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
     wallet: str | None = Query(None),
 ) -> Any:
     """Run ALL 12 intelligence modules and produce a composite deep intel report."""
@@ -302,7 +311,7 @@ async def api_full_report(
 @router.post("/batch-report")
 async def api_batch_report(
     tokens: list[dict[str, Any]],
-    chain: str = Query("sol", enum=SUPPORTED_CHAINS),
+    chain: Annotated[Chain, Query()] = "sol",
 ) -> dict[str, Any]:
     """Run deep intel on multiple tokens. Body: [{"address": "0x..."}, ...]"""
     from app.services.deep_intelligence import full_deep_intel
