@@ -79,18 +79,18 @@ def test_local_first_priorities():
     configure_providers(True)
     d = get_dispatcher_sync()
     by_id = {p.id: p for p in d._providers}
-    assert (
-        by_id["qwen3_8b_siliconflow"].priority
-        > by_id["qwen3_8b_openrouter_paid"].priority
-    )
-    assert (
-        by_id["qwen3_8b_siliconflow"].priority > by_id["qwen3_free_openrouter"].priority
-    )
+    sf = by_id["qwen3_8b_siliconflow"]
+    assert sf.priority > by_id["qwen3_8b_openrouter_paid"].priority
+    assert sf.priority > by_id["qwen3_free_openrouter"].priority
     # the only corpus lane is hosted SiliconFlow 8B (no local lanes)
-    assert by_id["qwen3_8b_siliconflow"].key_env == "SILICONFLOW_API_KEY"
-    assert by_id["qwen3_8b_siliconflow"].base_url.startswith(
-        "https://api.siliconflow.com"
-    )
+    assert sf.key_env == "SILICONFLOW_API_KEY"
+    assert sf.base_url.startswith("https://api.siliconflow.com")
+
+
+def test_retired_local_tiers_are_gone():
+    configure_providers(True)
+    d = get_dispatcher_sync()
+    by_id = {p.id: p for p in d._providers}
     assert "qwen3_4b_local" not in by_id
     # 2026-08-29: the 0.6B provider is gone from the registry
     assert "qwen3_06b_local" not in by_id

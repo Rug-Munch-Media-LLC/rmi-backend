@@ -14,6 +14,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from app.core.health_env import _IS_DEV, _get_url
+from app.core.siliconflow_secret import siliconflow_api_key
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -27,25 +28,9 @@ def _siliconflow_key() -> str:
     """Resolve the SiliconFlow API key (env var first, secrets-file fallback).
 
     Sync helper so the async probe doesn't block the event loop with a file
-    open (mirrors app.rag.embeddings / crypto_embeddings providers).
+    open; the fallback chain lives in app.core.siliconflow_secret.
     """
-    val = os.getenv("SILICONFLOW_API_KEY", "").strip()
-    if val:
-        return val
-    for path in (
-        os.getenv("SILICONFLOW_KEY_FILE", ""),
-        "/run/secrets/siliconflow_api_key",
-    ):
-        if not path:
-            continue
-        try:
-            with open(path, encoding="utf-8") as fh:
-                k = fh.read().strip()
-            if k:
-                return k
-        except OSError:
-            continue
-    return ""
+    return siliconflow_api_key()
 
 
 async def check_rag_pipeline(

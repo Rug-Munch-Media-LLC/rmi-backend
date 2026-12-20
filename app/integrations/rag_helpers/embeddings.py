@@ -19,6 +19,8 @@ from typing import Final
 
 import httpx
 
+from app.core.siliconflow_secret import siliconflow_api_key
+
 logger = logging.getLogger(__name__)
 
 EMBED_MODEL_NAME: Final = "qwen3-embedding-8b"
@@ -39,23 +41,7 @@ _DEV_SKIP_LOAD = object()
 
 def _siliconflow_key() -> str:
     """Resolve the SiliconFlow API key: env var first, secrets-file fallback."""
-    val = os.getenv("SILICONFLOW_API_KEY", "").strip()
-    if val:
-        return val
-    for path in (
-        os.getenv("SILICONFLOW_KEY_FILE", ""),
-        "/run/secrets/siliconflow_api_key",
-    ):
-        if not path:
-            continue
-        try:
-            with open(path, encoding="utf-8") as fh:
-                key = fh.read().strip()
-            if key:
-                return key
-        except OSError:
-            continue
-    return ""
+    return siliconflow_api_key()
 
 
 def _resize(vec: list[float], dim: int = EMBEDDING_DIM) -> list[float]:
@@ -77,6 +63,19 @@ class RAGUnavailableError(Exception):
     """RAG system is unavailable."""
 
 
+def _embedding_from(payload: object) -> list[float] | None:
+    """First embedding out of a SiliconFlow embed response, resized; else None."""
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    if not data:
+        return None
+    vec = data[0].get("embedding")
+    if not isinstance(vec, list) or not vec:
+        return None
+    return _resize(vec)
+
+
 async def _siliconflow_embed(text: str) -> list[float] | None:
     """Embed via SiliconFlow primary lane. None on any failure (fall through)."""
     key = _siliconflow_key()
@@ -89,19 +88,13 @@ async def _siliconflow_embed(text: str) -> list[float] | None:
                 json={"model": SILICONFLOW_EMBED_MODEL, "input": [text[:32000]]},
                 headers={"Authorization": f"Bearer {key}"},
             )
-            if r.status_code != 200:
-                logger.debug("siliconflow_embed_http_%s", r.status_code)
-                return None
-            data = r.json().get("data", [])
-            if not data:
-                return None
-            vec = data[0].get("embedding")
-            if not vec or not isinstance(vec, list):
-                return None
-            return _resize(vec)
     except Exception as exc:
         logger.debug("siliconflow_embed_failed: %s", exc)
         return None
+    if r.status_code != 200:
+        logger.debug("siliconflow_embed_http_%s", r.status_code)
+        return None
+    return _embedding_from(r.json())
 
 
 async def _rugbrain_embed(text: str) -> list[float]:

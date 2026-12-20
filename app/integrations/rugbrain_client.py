@@ -52,6 +52,15 @@ def _qdrant_base() -> str:
     ).rstrip("/")
 
 
+def _first_vector(payload: Any) -> list[float] | None:
+    """First embedding out of a SiliconFlow embed response; None if malformed."""
+    try:
+        vec = payload["data"][0]["embedding"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    return [float(x) for x in vec] or None
+
+
 async def _siliconflow_embed(query: str) -> list[float] | None:
     """Embed ``query`` via SiliconFlow Qwen3-Embedding-8B (4096-dim, matches Qdrant)."""
     url = os.getenv(
@@ -71,15 +80,13 @@ async def _siliconflow_embed(query: str) -> list[float] | None:
                     "Content-Type": "application/json",
                 },
             )
-        if r.status_code != 200:
-            logger.warning("siliconflow_embed_non_200 status=%s", r.status_code)
-            return None
-        data = r.json()
-        vec = data["data"][0]["embedding"]
-        return [float(x) for x in vec] if vec else None
     except Exception as e:
         logger.warning("siliconflow_embed_error: %s", e)
         return None
+    if r.status_code != 200:
+        logger.warning("siliconflow_embed_non_200 status=%s", r.status_code)
+        return None
+    return _first_vector(r.json())
 
 
 async def _qdrant_direct_search(
@@ -275,6 +282,84 @@ async def rugbrain_search(
     return []
 
 
+def _rerank_docs(candidates: list[dict[str, Any]]) -> list[str]:
+    """The rerank document text per candidate (title, else content, 8000 cap)."""
+    return [
+        str((c.get("metadata") or {}).get("title") or c.get("content") or "")[:8000]
+        for c in candidates
+    ]
+
+
+async def _post_rerank(url: str, model: str, key: str, query: str, docs: list[str]):
+    """One POST to the SiliconFlow rerank lane (the caller owns the failure policy)."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        return await client.post(
+            f"{url}/{model}",
+            json={"queries": [query], "documents": docs},
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+            },
+        )
+
+
+async def _rerank_scores(query: str, docs: list[str], key: str) -> list | None:
+    """POST the SiliconFlow rerank lane; the score list, or None on any failure."""
+    url = os.getenv("SILICONFLOW_RERANK_URL", "https://api.siliconflow.com/v1/rerank")
+    model = os.getenv("SILICONFLOW_RERANK_MODEL", "Qwen/Qwen3-Reranker-8B")
+    try:
+        r = await _post_rerank(url, model, key, query, docs)
+    except Exception as e:
+        logger.warning("siliconflow_news_rerank_error: %s", e)
+        return None
+    if r.status_code != 200:
+        logger.warning("siliconflow_news_rerank status=%s", r.status_code)
+        return None
+    scores = r.json().get("scores", [])
+    if not scores or len(scores) != len(docs):
+        return None
+    return scores
+
+
+def _apply_rerank_scores(candidates: list[dict[str, Any]], scores: list) -> None:
+    """Stamp score + reranked on every candidate and sort them descending."""
+    for c, s in zip(candidates, scores, strict=True):
+        c["rerank_score"] = float(s)
+        c["reranked"] = True
+    candidates.sort(key=lambda c: c.get("rerank_score", 0.0), reverse=True)
+
+
+def _first(*vals: Any) -> Any:
+    """The first truthy value, else ''. (A per-field `or ''` chain is 10 CCN.)"""
+    for val in vals:
+        if val:
+            return val
+    return ""
+
+
+def _meta_of(c: dict[str, Any]) -> dict[str, Any]:
+    raw = c.get("metadata")
+    return raw if isinstance(raw, dict) else {}
+
+
+def _news_item(c: dict[str, Any]) -> dict[str, Any]:
+    """Flatten one candidate to the consumer item shape (rugbrain-compatible)."""
+    meta = _meta_of(c)
+    return {
+        "id": _first(meta.get("news_id"), c.get("doc_id")),
+        "news_id": _first(meta.get("news_id"), ""),
+        "title": _first(meta.get("title"), ""),
+        "source": _first(meta.get("source"), ""),
+        "url": _first(meta.get("url"), ""),
+        "published_at": _first(meta.get("published_at"), ""),
+        "summary": str(c.get("content") or "")[:500],
+        "image_url": _first(meta.get("image_url"), None) or None,
+        "category": _first(meta.get("category"), ""),
+        "score": c.get("rerank_score", 0.0),
+        "reranked": True,
+    }
+
+
 async def _siliconflow_news_rerank(
     query: str,
     candidates: list[dict[str, Any]],
@@ -288,62 +373,14 @@ async def _siliconflow_news_rerank(
     Returns rugbrain-compatible ``items`` (score + reranked flags set), or
     ``None`` on any failure so the caller degrades to recency ranking.
     """
-    url = os.getenv("SILICONFLOW_RERANK_URL", "https://api.siliconflow.com/v1/rerank")
-    model = os.getenv("SILICONFLOW_RERANK_MODEL", "Qwen/Qwen3-Reranker-8B")
     key = _split_key_rotation(resolve_key("SILICONFLOW_API_KEY"))
     if not key or not candidates:
         return None
-    docs = [
-        str((c.get("metadata") or {}).get("title") or c.get("content") or "")[:8000]
-        for c in candidates
-    ]
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.post(
-                f"{url}/{model}",
-                json={"queries": [query], "documents": docs},
-                headers={
-                    "Authorization": f"Bearer {key}",
-                    "Content-Type": "application/json",
-                },
-            )
-        if r.status_code != 200:
-            logger.warning("siliconflow_news_rerank status=%s", r.status_code)
-            return None
-        scores = r.json().get("scores", [])
-        if not scores or len(scores) != len(candidates):
-            return None
-        for c, s in zip(candidates, scores, strict=True):
-            c["rerank_score"] = float(s)
-            c["reranked"] = True
-        candidates.sort(key=lambda c: c.get("rerank_score", 0.0), reverse=True)
-        # Flatten to the consumer item shape (same fields as the rugbrain
-        # HTTP endpoint returns) so callers need no lane-specific handling.
-        items: list[dict[str, Any]] = []
-        for c in candidates[:limit]:
-            raw_meta = c.get("metadata")
-            meta: dict[str, Any] = (
-                raw_meta if isinstance((raw_meta := c.get("metadata")), dict) else {}
-            )
-            items.append(
-                {
-                    "id": meta.get("news_id") or c.get("doc_id") or "",
-                    "news_id": meta.get("news_id") or "",
-                    "title": meta.get("title") or "",
-                    "source": meta.get("source") or "",
-                    "url": meta.get("url") or "",
-                    "published_at": meta.get("published_at") or "",
-                    "summary": str(c.get("content") or "")[:500],
-                    "image_url": meta.get("image_url") or None,
-                    "category": meta.get("category") or "",
-                    "score": c.get("rerank_score", 0.0),
-                    "reranked": True,
-                }
-            )
-        return items
-    except Exception as e:
-        logger.warning("siliconflow_news_rerank_error: %s", e)
+    scores = await _rerank_scores(query, _rerank_docs(candidates), key)
+    if scores is None:
         return None
+    _apply_rerank_scores(candidates, scores)
+    return [_news_item(c) for c in candidates[:limit]]
 
 
 async def rugbrain_news_rerank(

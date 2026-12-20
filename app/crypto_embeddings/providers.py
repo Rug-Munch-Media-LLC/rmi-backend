@@ -6,6 +6,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from app.core.logging import get_logger
+from app.core.siliconflow_secret import siliconflow_api_key
 from app.crypto_embeddings.features import extract_contract_features
 from app.crypto_embeddings.models import (
     OR_FALLBACK_EMBED,
@@ -90,23 +91,7 @@ class Qwen3Embedder:
     @staticmethod
     def _siliconflow_key() -> str:
         """SiliconFlow API key: env var first, secrets-file fallback."""
-        val = os.getenv("SILICONFLOW_API_KEY", "").strip()
-        if val:
-            return val
-        for path in (
-            os.getenv("SILICONFLOW_KEY_FILE", ""),
-            "/run/secrets/siliconflow_api_key",
-        ):
-            if not path:
-                continue
-            try:
-                with open(path, encoding="utf-8") as fh:
-                    key = fh.read().strip()
-                if key:
-                    return key
-            except OSError:
-                continue
-        return ""
+        return siliconflow_api_key()
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         import httpx
