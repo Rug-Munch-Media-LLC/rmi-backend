@@ -239,7 +239,10 @@ class TestCacheUtilities:
         """get_cache_stats should return cache metadata."""
         # _get_ch_client() lazily opens a live ClickHouse connection since the
         # degodding change; mock it so cache stats stay hermetic.
-        with patch("app.domains.scanner.engines.own_security_analysis._get_ch_client", return_value=None):
+        with patch(
+            "app.domains.scanner.engines.own_security_analysis._get_ch_client",
+            return_value=None,
+        ):
             stats = get_cache_stats()
         assert stats["cache_size"] == 0
         assert stats["cache_max"] == _SECURITY_CACHE_MAX
@@ -249,7 +252,10 @@ class TestCacheUtilities:
     def test_cache_stats_reflects_current_size(self):
         """Cache stats should update as items are added."""
         clear_cache()
-        with patch("app.domains.scanner.engines.own_security_analysis._get_ch_client", return_value=None):
+        with patch(
+            "app.domains.scanner.engines.own_security_analysis._get_ch_client",
+            return_value=None,
+        ):
             stats = get_cache_stats()
             assert stats["cache_size"] == 0
             _cache_security("key1:eth", {"result": "a"})
@@ -277,6 +283,7 @@ class TestCacheUtilities:
         """clear_cache should not raise when already empty."""
         clear_cache()
         clear_cache()  # second call should be safe
+        assert get_cache_stats()["cache_size"] == 0
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -548,7 +555,9 @@ class TestDeployerDumpDetection:
     @pytest.mark.asyncio
     async def test_deployer_flow_query_returns_counts(self):
         """_query_deployer_flow should count deployer→pool transfers."""
-        from app.domains.scanner.engines.own_security_analysis import _query_deployer_flow
+        from app.domains.scanner.engines.own_security_analysis import (
+            _query_deployer_flow,
+        )
 
         mock_client = MagicMock()
         mock_client.execute.return_value = [(3, 1_500_000.0)]
@@ -557,13 +566,17 @@ class TestDeployerDumpDetection:
             "app.domains.scanner.engines.own_security_analysis._get_ch_client",
             return_value=mock_client,
         ):
-            flow = _query_deployer_flow("0xtoken", "ethereum", "0xdeployer", ["0xpool1"])
+            flow = _query_deployer_flow(
+                "0xtoken", "ethereum", "0xdeployer", ["0xpool1"]
+            )
         assert flow == {"out_count": 3, "out_value": 1_500_000.0}
 
     @pytest.mark.asyncio
     async def test_deployer_flow_query_graceful_without_ch(self):
         """_query_deployer_flow should return None when ClickHouse is down."""
-        from app.domains.scanner.engines.own_security_analysis import _query_deployer_flow
+        from app.domains.scanner.engines.own_security_analysis import (
+            _query_deployer_flow,
+        )
 
         with patch(
             "app.domains.scanner.engines.own_security_analysis._get_ch_client",
@@ -658,7 +671,9 @@ class TestDustingDetection:
     @pytest.mark.asyncio
     async def test_dust_pattern_query_returns_sender(self):
         """_query_dust_pattern should return the widest fan-out sender."""
-        from app.domains.scanner.engines.own_security_analysis import _query_dust_pattern
+        from app.domains.scanner.engines.own_security_analysis import (
+            _query_dust_pattern,
+        )
 
         mock_client = MagicMock()
         mock_client.execute.return_value = [("0xduster", 42)]
@@ -673,7 +688,9 @@ class TestDustingDetection:
     @pytest.mark.asyncio
     async def test_dust_pattern_graceful_without_ch(self):
         """_query_dust_pattern should return None when ClickHouse is down."""
-        from app.domains.scanner.engines.own_security_analysis import _query_dust_pattern
+        from app.domains.scanner.engines.own_security_analysis import (
+            _query_dust_pattern,
+        )
 
         with patch(
             "app.domains.scanner.engines.own_security_analysis._get_ch_client",

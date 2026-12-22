@@ -75,7 +75,9 @@ async def test_goplus_security_honeypot_detected():
 
         from app.domains.scanner.modules import _check_goplus_security
 
-        result = await _check_goplus_security("0x1234567890abcdef1234567890abcdef12345678", "ethereum")
+        result = await _check_goplus_security(
+            "0x1234567890abcdef1234567890abcdef12345678", "ethereum"
+        )
 
         assert result is not None
         assert result["check"] == "goplus"
@@ -119,7 +121,9 @@ async def test_goplus_security_clean_token():
 
         from app.domains.scanner.modules import _check_goplus_security
 
-        result = await _check_goplus_security("0xabcdef1234567890abcdef1234567890abcdef12", "ethereum")
+        result = await _check_goplus_security(
+            "0xabcdef1234567890abcdef1234567890abcdef12", "ethereum"
+        )
 
         assert result is not None
         assert result["result"] == "scanned"
@@ -135,7 +139,9 @@ async def test_goplus_security_http_error():
 
         from app.domains.scanner.modules import _check_goplus_security
 
-        result = await _check_goplus_security("0xdead000000000000000000000000000000000000", "ethereum")
+        result = await _check_goplus_security(
+            "0xdead000000000000000000000000000000000000", "ethereum"
+        )
 
         assert result is not None
         assert result["check"] == "goplus"
@@ -152,7 +158,9 @@ async def test_goplus_security_timeout():
 
         from app.domains.scanner.modules import _check_goplus_security
 
-        result = await _check_goplus_security("0xdead000000000000000000000000000000000000", "ethereum")
+        result = await _check_goplus_security(
+            "0xdead000000000000000000000000000000000000", "ethereum"
+        )
 
         assert result is not None
         assert result["check"] == "goplus"
@@ -171,7 +179,11 @@ async def test_honeypot_high_risk():
                 "chainId": "ethereum",
                 "dexId": "uniswap",
                 "pairAddress": "0xpair",
-                "baseToken": {"address": "0xtoken", "name": "ScamToken", "symbol": "SCAM"},
+                "baseToken": {
+                    "address": "0xtoken",
+                    "name": "ScamToken",
+                    "symbol": "SCAM",
+                },
                 "quoteToken": {"address": "0xUSDC", "name": "USDC", "symbol": "USDC"},
                 "priceUsd": "0.001",
                 "txns": {"h24": {"buys": 150, "sells": 0}},
@@ -184,7 +196,9 @@ async def test_honeypot_high_risk():
     }
 
     with (
-        patch("app.domains.scanner.modules._core._fetch_with_fallback") as mock_fallback,
+        patch(
+            "app.domains.scanner.modules._core._fetch_with_fallback"
+        ) as mock_fallback,
         patch("app.domains.scanner.modules._core.PREFER_OWN_DATA", False),
     ):
         mock_fallback.return_value = (mock_dexscreener, "https://api.dexscreener.com/")
@@ -225,7 +239,11 @@ async def test_honeypot_clean_token():
                 "chainId": "ethereum",
                 "dexId": "uniswap",
                 "pairAddress": "0xpair",
-                "baseToken": {"address": "0xtoken", "name": "GoodToken", "symbol": "GOOD"},
+                "baseToken": {
+                    "address": "0xtoken",
+                    "name": "GoodToken",
+                    "symbol": "GOOD",
+                },
                 "priceUsd": "1.50",
                 "txns": {"h24": {"buys": 500, "sells": 300}},
                 "volume": {"h24": 50000},
@@ -237,7 +255,9 @@ async def test_honeypot_clean_token():
     }
 
     with (
-        patch("app.domains.scanner.modules._core._fetch_with_fallback") as mock_fallback,
+        patch(
+            "app.domains.scanner.modules._core._fetch_with_fallback"
+        ) as mock_fallback,
         patch("app.domains.scanner.modules._core.PREFER_OWN_DATA", False),
     ):
         mock_fallback.return_value = (mock_dexscreener, "https://api.dexscreener.com/")
@@ -289,7 +309,11 @@ async def test_honeypot_fallback_new_token_not_flagged():
                 "chainId": "ethereum",
                 "dexId": "uniswap",
                 "pairAddress": "0xpairnew",
-                "baseToken": {"address": "0xnewtoken", "name": "NewToken", "symbol": "NEW"},
+                "baseToken": {
+                    "address": "0xnewtoken",
+                    "name": "NewToken",
+                    "symbol": "NEW",
+                },
                 "priceUsd": "0.01",
                 "txns": {"h24": {"buys": 20, "sells": 0}},
                 "volume": {"h24": 100},
@@ -301,7 +325,9 @@ async def test_honeypot_fallback_new_token_not_flagged():
     }
 
     with (
-        patch("app.domains.scanner.modules._core._fetch_with_fallback") as mock_fallback,
+        patch(
+            "app.domains.scanner.modules._core._fetch_with_fallback"
+        ) as mock_fallback,
         patch("app.domains.scanner.modules._core.PREFER_OWN_DATA", False),
     ):
         mock_fallback.return_value = (mock_dexscreener, "https://api.dexscreener.com/")
@@ -347,7 +373,11 @@ async def test_honeypot_fallback_old_token_flagged():
                 "chainId": "ethereum",
                 "dexId": "uniswap",
                 "pairAddress": "0xpairold",
-                "baseToken": {"address": "0xoldtoken", "name": "OldScam", "symbol": "OLD"},
+                "baseToken": {
+                    "address": "0xoldtoken",
+                    "name": "OldScam",
+                    "symbol": "OLD",
+                },
                 "priceUsd": "0.001",
                 "txns": {"h24": {"buys": 20, "sells": 0}},
                 "volume": {"h24": 100},
@@ -359,7 +389,9 @@ async def test_honeypot_fallback_old_token_flagged():
     }
 
     with (
-        patch("app.domains.scanner.modules._core._fetch_with_fallback") as mock_fallback,
+        patch(
+            "app.domains.scanner.modules._core._fetch_with_fallback"
+        ) as mock_fallback,
         patch("app.domains.scanner.modules._core.PREFER_OWN_DATA", False),
     ):
         mock_fallback.return_value = (mock_dexscreener, "https://api.dexscreener.com/")
@@ -395,12 +427,6 @@ async def test_honeypot_fallback_old_token_flagged():
 
 
 # ── 3. Copycat Detection ──────────────────────────────────────────────
-
-
-def test_copycat_exact_symbol():
-    """Exact top symbol match returns clean."""
-    # Need to call async, but this function is synchronous internally
-    # Let's test the underlying helpers directly
 
 
 @pytest.mark.asyncio
@@ -509,7 +535,9 @@ async def test_holder_data_solana():
 
         from app.domains.scanner.modules import _get_holder_data
 
-        result = await _get_holder_data("So11111111111111111111111111111111111111112", "solana")
+        result = await _get_holder_data(
+            "So11111111111111111111111111111111111111112", "solana"
+        )
 
         assert result is not None
         assert result["check"] == "holders"
@@ -536,7 +564,9 @@ async def test_holder_data_evm():
     }
 
     with (
-        patch("app.domains.scanner.modules._core._fetch_with_fallback") as mock_fallback,
+        patch(
+            "app.domains.scanner.modules._core._fetch_with_fallback"
+        ) as mock_fallback,
         patch("app.domains.scanner.modules.holders._fetch_json") as mock_fetch_json,
         patch("app.domains.scanner.modules._core.PREFER_OWN_DATA", False),
     ):
@@ -571,7 +601,9 @@ async def test_deployer_info_with_explorer():
 
     with (
         patch("app.domains.scanner.modules.deployer._fetch_json") as mock_fetch,
-        patch("app.domains.scanner.modules._core._fetch_with_fallback") as mock_fallback,
+        patch(
+            "app.domains.scanner.modules._core._fetch_with_fallback"
+        ) as mock_fallback,
         patch("app.domains.scanner.modules._core.PREFER_OWN_DATA", False),
     ):
         mock_fetch.return_value = mock_explorer
@@ -669,7 +701,9 @@ async def test_price_consensus_with_data():
     }
 
     with (
-        patch("app.domains.scanner.modules._core._fetch_with_fallback") as mock_fallback,
+        patch(
+            "app.domains.scanner.modules._core._fetch_with_fallback"
+        ) as mock_fallback,
         patch("app.domains.scanner.modules._core.PREFER_OWN_DATA", False),
         patch("app.domains.scanner.modules.market.price.PREFER_OWN_DATA", False),
     ):
@@ -738,14 +772,19 @@ async def test_liquidity_lock_dexscreener():
     # The HoneypotDetector module exists, so we patch analyze_token to raise
     # an exception, forcing the function to use the DexScreener fallback.
     with (
-        patch("app.domains.scanner.modules._core._fetch_with_fallback") as mock_fallback,
+        patch(
+            "app.domains.scanner.modules._core._fetch_with_fallback"
+        ) as mock_fallback,
         patch(
             "app.domains.detectors.smart_contract_honeypot_detector.HoneypotDetector.analyze_token",
             side_effect=ImportError("No RPC available in test"),
         ),
         patch("app.domains.scanner.modules._core.PREFER_OWN_DATA", False),
         patch("app.domains.scanner.modules.holders.PREFER_OWN_DATA", False),
-        patch("app.domains.scanner.modules.holders._gmgn_token_info", AsyncMock(return_value=None)),
+        patch(
+            "app.domains.scanner.modules.holders._gmgn_token_info",
+            AsyncMock(return_value=None),
+        ),
     ):
         mock_fallback.return_value = (mock_dexscreener, "https://api.dexscreener.com/")
         # Clear DexScreener cache to avoid pollution

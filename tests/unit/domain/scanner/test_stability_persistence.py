@@ -82,17 +82,22 @@ class TestRecordStability:
     @pytest.mark.asyncio
     async def test_appends_to_existing_history(self) -> None:
         fake = FakeRedis()
-        fake.seed(persistence._stability_key("ethereum", "0xABC"), json.dumps(["low", "low"]))
+        fake.seed(
+            persistence._stability_key("ethereum", "0xABC"), json.dumps(["low", "low"])
+        )
         with _patch_redis(fake):
             await persistence._record_stability(fake, "ethereum", "0xABC", "medium")
 
-        assert json.loads(fake._data[persistence._stability_key("ethereum", "0xABC")]) == ["low", "low", "medium"]
+        assert json.loads(
+            fake._data[persistence._stability_key("ethereum", "0xABC")]
+        ) == ["low", "low", "medium"]
 
     @pytest.mark.asyncio
     async def test_window_capped_at_max_scans(self) -> None:
         fake = FakeRedis()
         fake.seed(
-            persistence._stability_key("ethereum", "0xABC"), json.dumps(["low"] * persistence.STABILITY_MAX_SCANS)
+            persistence._stability_key("ethereum", "0xABC"),
+            json.dumps(["low"] * persistence.STABILITY_MAX_SCANS),
         )
         with _patch_redis(fake):
             await persistence._record_stability(fake, "ethereum", "0xABC", "high")
@@ -119,7 +124,9 @@ class TestRecordStability:
             await persistence._record_stability(fake, "ethereum", "0xABC", "low")
 
         # The corrupt value is left untouched — no exception escaped.
-        assert fake._data[persistence._stability_key("ethereum", "0xABC")] == "{not-json"
+        assert (
+            fake._data[persistence._stability_key("ethereum", "0xABC")] == "{not-json"
+        )
 
 
 # ═══════════════════════════════════════════════
@@ -131,7 +138,10 @@ class TestReadStability:
     @pytest.mark.asyncio
     async def test_returns_agreement_summary(self) -> None:
         fake = FakeRedis()
-        fake.seed(persistence._stability_key("ethereum", "0xABC"), json.dumps(["low", "low", "medium", "low"]))
+        fake.seed(
+            persistence._stability_key("ethereum", "0xABC"),
+            json.dumps(["low", "low", "medium", "low"]),
+        )
         with _patch_redis(fake):
             summary = await persistence.read_stability("ethereum", "0xABC")
 
@@ -153,7 +163,10 @@ class TestReadStability:
     @pytest.mark.asyncio
     async def test_non_list_history_returns_none(self) -> None:
         fake = FakeRedis()
-        fake.seed(persistence._stability_key("ethereum", "0xABC"), json.dumps({"level": "low"}))
+        fake.seed(
+            persistence._stability_key("ethereum", "0xABC"),
+            json.dumps({"level": "low"}),
+        )
         with _patch_redis(fake):
             assert await persistence.read_stability("ethereum", "0xABC") is None
 
@@ -177,7 +190,10 @@ class TestReadStability:
 
 class TestStabilityKey:
     def test_key_format(self) -> None:
-        assert persistence._stability_key("ethereum", "0xABC") == "scanner:stability:ethereum:0xABC"
+        assert (
+            persistence._stability_key("ethereum", "0xABC")
+            == "scanner:stability:ethereum:0xABC"
+        )
 
 
 # ═══════════════════════════════════════════════
@@ -232,14 +248,21 @@ class TestPersistResult:
                 "app.domains.scanner.unified.persistence._get_async_session",
                 new=AsyncMock(return_value=_FakeSession()),
             ),
-            patch("app.domains.scanner.unified._legacy._to_legacy_dict", return_value={"legacy": "dict"}),
+            patch(
+                "app.domains.scanner.unified._legacy._to_legacy_dict",
+                return_value={"legacy": "dict"},
+            ),
         ):
             await persistence.persist_result(result)
             await persistence.persist_result(result)
 
-        cache_calls = [c for c in fake.setex_calls if c[0] == "sentinelscan:ethereum:0xSTABILITY"]
+        cache_calls = [
+            c for c in fake.setex_calls if c[0] == "sentinelscan:ethereum:0xSTABILITY"
+        ]
         assert len(cache_calls) == 2  # cache written on both persists
-        stability_raw = fake._data.get(persistence._stability_key("ethereum", "0xSTABILITY"))
+        stability_raw = fake._data.get(
+            persistence._stability_key("ethereum", "0xSTABILITY")
+        )
         # Stability recorded exactly once thanks to the _stability_recorded flag.
         assert json.loads(stability_raw) == ["medium"]
 
@@ -254,7 +277,10 @@ class TestPersistResult:
                 "app.domains.scanner.unified.persistence._get_async_session",
                 new=AsyncMock(return_value=_FakeSession()),
             ),
-            patch("app.domains.scanner.unified._legacy._to_legacy_dict", return_value={"legacy": "dict"}),
+            patch(
+                "app.domains.scanner.unified._legacy._to_legacy_dict",
+                return_value={"legacy": "dict"},
+            ),
         ):
             await persistence.persist_result(result)
 
@@ -276,7 +302,12 @@ class TestPersistResult:
                 "app.domains.scanner.unified.persistence._get_async_session",
                 new=AsyncMock(return_value=_FakeSession()),
             ),
-            patch("app.domains.scanner.unified._legacy._to_legacy_dict", return_value={"legacy": "dict"}),
+            patch(
+                "app.domains.scanner.unified._legacy._to_legacy_dict",
+                return_value={"legacy": "dict"},
+            ),
         ):
             # Should complete without raising — cache/stability are best-effort.
             await persistence.persist_result(result)
+        assert "sentinelscan:ethereum:0xSTABILITY" in fake._data
+        assert persistence._stability_key("ethereum", "0xSTABILITY") not in fake._data

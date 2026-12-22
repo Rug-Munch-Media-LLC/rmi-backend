@@ -17,7 +17,9 @@ class TestDomainHealth:
 
     def test_domain_health_creation(self):
         """Test creating a DomainHealth instance."""
-        health = DomainHealth(name="test_domain", healthy=True, details={"key": "value"}, latency_ms=50)
+        health = DomainHealth(
+            name="test_domain", healthy=True, details={"key": "value"}, latency_ms=50
+        )
         assert health.name == "test_domain"
         assert health.healthy is True
         assert health.details == {"key": "value"}
@@ -26,7 +28,9 @@ class TestDomainHealth:
 
     def test_domain_health_with_error(self):
         """Test DomainHealth with error message."""
-        health = DomainHealth(name="test_domain", healthy=False, error="Connection failed")
+        health = DomainHealth(
+            name="test_domain", healthy=False, error="Connection failed"
+        )
         assert health.healthy is False
         assert health.error == "Connection failed"
 
@@ -60,6 +64,9 @@ class TestHealthRegistry:
         register_health_check("dup", mock_health_check1)
         register_health_check("dup", mock_health_check2)
         # Duplicate should be overwritten with the new one
+        from app.core.health import _health_checks
+
+        assert _health_checks["dup"] is mock_health_check2
 
 
 class TestRunHealthChecks:

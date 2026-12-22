@@ -6,6 +6,8 @@ import asyncio
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.core.shared_utils import is_valid_address
@@ -76,11 +78,8 @@ def test_analyze_live() -> None:
 
 def test_invalid_address() -> None:
     """Invalid address raises ValueError."""
-    try:
+    with pytest.raises(ValueError):
         asyncio.run(predict_rug_pull("not-an-address"))
-        raise AssertionError("Should have raised ValueError")
-    except ValueError:
-        pass
 
 
 def test_analyze_exported() -> None:

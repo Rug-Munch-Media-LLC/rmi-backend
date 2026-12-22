@@ -46,6 +46,7 @@ class TestAdminAlerts:
                 "description": "testing",
             },
         )
+        assert resp.status_code in (200, 404, 422, 501)
 
 
 class TestAdminHealth:
@@ -105,3 +106,4 @@ class TestAdminHealth:
             headers={"Authorization": "Bearer test-token"},
             json={"type": "error", "message": "pytest test"},
         )
+        assert resp.status_code in (200, 404, 422)

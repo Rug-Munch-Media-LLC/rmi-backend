@@ -44,7 +44,9 @@ def test_collections_definition() -> None:
 
 
 @pytest.mark.asyncio
-async def test_create_collections_creates_missing(qdrant: RugMapsQdrant, fake_client: MagicMock) -> None:
+async def test_create_collections_creates_missing(
+    qdrant: RugMapsQdrant, fake_client: MagicMock
+) -> None:
     """create_collections() creates every missing collection."""
     qdrant.client = fake_client
     results = await qdrant.create_collections()
@@ -60,7 +62,9 @@ async def test_create_collections_creates_missing(qdrant: RugMapsQdrant, fake_cl
 
 
 @pytest.mark.asyncio
-async def test_create_collections_idempotent(qdrant: RugMapsQdrant, fake_client: MagicMock) -> None:
+async def test_create_collections_idempotent(
+    qdrant: RugMapsQdrant, fake_client: MagicMock
+) -> None:
     """create_collections() skips collections that already exist."""
     qdrant.client = fake_client
     fake_client.collection_exists = AsyncMock(return_value=True)
@@ -71,7 +75,9 @@ async def test_create_collections_idempotent(qdrant: RugMapsQdrant, fake_client:
 
 
 @pytest.mark.asyncio
-async def test_create_collections_handles_error(qdrant: RugMapsQdrant, fake_client: MagicMock) -> None:
+async def test_create_collections_handles_error(
+    qdrant: RugMapsQdrant, fake_client: MagicMock
+) -> None:
     """A failing create is reported as False, not raised."""
     qdrant.client = fake_client
     fake_client.create_collection = AsyncMock(side_effect=RuntimeError("boom"))
@@ -102,7 +108,9 @@ async def test_audit_reports_dimension_mismatch(qdrant: RugMapsQdrant) -> None:
 
 
 @pytest.mark.asyncio
-async def test_audit_missing_collection(qdrant: RugMapsQdrant, fake_client: MagicMock) -> None:
+async def test_audit_missing_collection(
+    qdrant: RugMapsQdrant, fake_client: MagicMock
+) -> None:
     """audit() reports missing collections without crashing."""
     qdrant.client = fake_client  # get_collection returns None -> missing
     fake_client.get_collection = AsyncMock(return_value=None)
@@ -137,7 +145,9 @@ async def test_health_aggregates_points(qdrant: RugMapsQdrant) -> None:
 async def test_health_error_path(qdrant: RugMapsQdrant) -> None:
     """health() returns status error when Qdrant is unreachable."""
     qdrant.client = MagicMock()
-    qdrant.client.get_collection = AsyncMock(side_effect=Exception("connection refused"))
+    qdrant.client.get_collection = AsyncMock(
+        side_effect=Exception("connection refused")
+    )
     metrics = await qdrant.health()
 
     assert metrics["status"] == "error"
@@ -150,6 +160,7 @@ async def test_close_is_best_effort(qdrant: RugMapsQdrant) -> None:
     qdrant.client = MagicMock()
     qdrant.client.close = AsyncMock(side_effect=RuntimeError("already closed"))
     await qdrant.close()  # must not raise
+    qdrant.client.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -48,8 +48,8 @@ class TestDisabledIsExplicit:
 
     def test_disabled_never_raises(self):
         """Off must be cheap and safe — callers should not need a try/except."""
-        langfuse_tracer.trace_agent_call("any", {}, {})
-        langfuse_tracer.flush()
+        assert langfuse_tracer.trace_agent_call("any", {}, {}) is None
+        assert langfuse_tracer.flush() is None
 
     @pytest.mark.parametrize("value", ["false", "0", "no", "off", ""])
     def test_falsey_values_are_off(self, monkeypatch, value):

@@ -74,7 +74,9 @@ class TestTokenBucket:
     @pytest.mark.asyncio
     async def test_rate_limit_headers_present(self, limiter):
         """Rate limit headers must include Limit, Remaining, Reset."""
-        allowed, headers = await limiter.acquire("test:headers-key", rate=5.0, burst=10.0)
+        allowed, headers = await limiter.acquire(
+            "test:headers-key", rate=5.0, burst=10.0
+        )
         assert allowed is True
         assert "X-RateLimit-Limit" in headers
         assert "X-RateLimit-Remaining" in headers
@@ -88,7 +90,9 @@ class TestTokenBucket:
     async def test_remaining_decreases_with_each_request(self, limiter):
         """X-RateLimit-Remaining should decrease with each successful acquire."""
         for i in range(3):
-            allowed, headers = await limiter.acquire("test:decrease-key", rate=1.0, burst=3.0)
+            allowed, headers = await limiter.acquire(
+                "test:decrease-key", rate=1.0, burst=3.0
+            )
             assert allowed is True
             assert int(headers["X-RateLimit-Remaining"]) == 3 - i - 1
 
@@ -260,7 +264,9 @@ class TestRedisFallback:
         limiter._redis_failed_at = 0.0
 
         with patch.object(limiter, "_ensure_redis", return_value=None):
-            allowed, headers = await limiter.acquire("fallback:key", rate=5.0, burst=3.0)
+            allowed, headers = await limiter.acquire(
+                "fallback:key", rate=5.0, burst=3.0
+            )
             assert allowed is True
             assert "X-RateLimit-Limit" in headers
             assert int(headers["X-RateLimit-Limit"]) == 3
@@ -277,8 +283,12 @@ class TestRedisFallback:
         with patch.object(limiter, "_ensure_redis", return_value=None):
             # Exhaust burst of 1
             await limiter.acquire("fallback:burst-test", rate=0.001, burst=1.0)
-            allowed, _ = await limiter.acquire("fallback:burst-test", rate=0.001, burst=1.0)
-            assert allowed is False, "In-memory mode should still deny when burst exhausted"
+            allowed, _ = await limiter.acquire(
+                "fallback:burst-test", rate=0.001, burst=1.0
+            )
+            assert allowed is False, (
+                "In-memory mode should still deny when burst exhausted"
+            )
 
     @pytest.mark.asyncio
     async def test_memory_fallback_recovers_over_time(self):
@@ -292,7 +302,9 @@ class TestRedisFallback:
         with patch.object(limiter, "_ensure_redis", return_value=None):
             await limiter.acquire("fallback:recover-test", rate=1000.0, burst=1.0)
             await asyncio.sleep(0.01)
-            allowed, _ = await limiter.acquire("fallback:recover-test", rate=1000.0, burst=1.0)
+            allowed, _ = await limiter.acquire(
+                "fallback:recover-test", rate=1000.0, burst=1.0
+            )
             assert allowed is True, "Should recover after burst refill"
 
     @pytest.mark.asyncio
@@ -301,13 +313,17 @@ class TestRedisFallback:
         from app.core.rate_limiter import UnifiedRateLimiter
 
         limiter = UnifiedRateLimiter()
-        limiter._redis = MagicMock()
-        limiter._redis.ping = AsyncMock(side_effect=ConnectionError("Redis down"))
+        limiter._redis = None
+        limiter._redis_failed = False
+        limiter._redis_failed_at = 0.0
+        failed_redis = MagicMock()
+        failed_redis.ping = AsyncMock(side_effect=ConnectionError("Redis down"))
 
-        _ = await limiter._ensure_redis()
-        # Should return None because Redis ping failed
-        # Note: this is during init, so _ensure_redis tries to connect
-        # _ensure_redis would attempt connection
+        with patch("redis.asyncio.from_url", return_value=failed_redis):
+            assert await limiter._ensure_redis() is None
+
+        assert (limiter._redis, limiter._redis_failed) == (None, True)
+        assert limiter._redis_failed_at > 0.0
 
     @pytest.mark.asyncio
     async def test_redis_reconnect_after_interval(self):
@@ -357,7 +373,9 @@ class TestRateLimitMiddleware:
         """Patch the global rate limiter to use in-memory mode for tests."""
         import app.core.rate_limiter as rl_mod
 
-        with patch.object(rl_mod.UnifiedRateLimiter, "_ensure_redis", return_value=None):
+        with patch.object(
+            rl_mod.UnifiedRateLimiter, "_ensure_redis", return_value=None
+        ):
             yield
 
     def test_rate_limit_headers_on_response(self, client):
@@ -398,7 +416,10 @@ class TestConcurrency:
 
         with patch.object(limiter, "_ensure_redis", return_value=None):
             # Fire 5 concurrent acquires on burst=3
-            tasks = [limiter.acquire("concurrent:key", rate=0.01, burst=3.0) for _ in range(5)]
+            tasks = [
+                limiter.acquire("concurrent:key", rate=0.01, burst=3.0)
+                for _ in range(5)
+            ]
             results = await asyncio.gather(*tasks)
 
             # At most 3 should be allowed (burst capacity)
@@ -518,7 +539,9 @@ class TestAcquireProvider:
         limiter._redis_failed = True
 
         with patch.object(limiter, "_ensure_redis", return_value=None):
-            allowed, wait = await limiter.acquire_provider("test-provider", "embed", tokens=1, rate=1.0, burst=5.0)
+            allowed, wait = await limiter.acquire_provider(
+                "test-provider", "embed", tokens=1, rate=1.0, burst=5.0
+            )
             assert allowed is True
             assert isinstance(wait, float)
             assert wait == 0.0  # No wait when allowed

@@ -37,9 +37,13 @@ import pytest
 # app/catalog/service.py.
 
 
-def _qdrant_create_collection(client: httpx.Client, name: str, size: int, distance: str = "Cosine") -> dict:
+def _qdrant_create_collection(
+    client: httpx.Client, name: str, size: int, distance: str = "Cosine"
+) -> dict:
     """Create a Qdrant collection via REST API."""
-    resp = client.put(f"/collections/{name}", json={"vectors": {"size": size, "distance": distance}})
+    resp = client.put(
+        f"/collections/{name}", json={"vectors": {"size": size, "distance": distance}}
+    )
     resp.raise_for_status()
     return resp.json()
 
@@ -88,7 +92,9 @@ def _qdrant_search_points(
     return resp.json()["result"]
 
 
-def _qdrant_delete_points(client: httpx.Client, name: str, point_ids: list[int]) -> dict:
+def _qdrant_delete_points(
+    client: httpx.Client, name: str, point_ids: list[int]
+) -> dict:
     """Delete points from a Qdrant collection via REST API."""
     resp = client.post(f"/collections/{name}/points/delete", json={"points": point_ids})
     resp.raise_for_status()
@@ -112,7 +118,9 @@ def _random_id(prefix: str = "") -> str:
 
 def _assert_healthy(result: dict[str, Any], name: str) -> None:
     """Assert a health-check result is healthy, with debug on failure."""
-    assert result.get("healthy"), f"{name} not healthy: {result.get('error', 'unknown')}"
+    assert result.get("healthy"), (
+        f"{name} not healthy: {result.get('error', 'unknown')}"
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -150,7 +158,9 @@ async def pg_pool(pg_dsn):
     """Per-test asyncpg connection pool."""
     import asyncpg
 
-    pool = await asyncpg.create_pool(dsn=pg_dsn.replace("+asyncpg", ""), min_size=2, max_size=5)
+    pool = await asyncpg.create_pool(
+        dsn=pg_dsn.replace("+asyncpg", ""), min_size=2, max_size=5
+    )
     try:
         yield pool
     finally:
@@ -160,7 +170,11 @@ async def pg_pool(pg_dsn):
 @pytest.fixture
 async def pg_session(pg_dsn):
     """Per-test SQLAlchemy async session."""
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlalchemy.ext.asyncio import (
+        AsyncSession,
+        async_sessionmaker,
+        create_async_engine,
+    )
 
     engine = create_async_engine(pg_dsn, pool_size=2, max_overflow=2)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -257,7 +271,9 @@ class TestPostgresCRUD:
         await self._create_table(pg_session)
         try:
             await pg_session.execute(
-                text("INSERT INTO test_entities (name, value, tags) VALUES (:n, :v, :t)"),
+                text(
+                    "INSERT INTO test_entities (name, value, tags) VALUES (:n, :v, :t)"
+                ),
                 {"n": "test_token_a", "v": 100.5, "t": ["solana", "defi"]},
             )
             await pg_session.commit()
@@ -340,7 +356,9 @@ class TestPostgresCRUD:
                 )
             await pg_session.commit()
 
-            result = await pg_session.execute(text("SELECT COUNT(*) FROM test_entities"))
+            result = await pg_session.execute(
+                text("SELECT COUNT(*) FROM test_entities")
+            )
             assert result.fetchone()[0] == 100
         finally:
             await self._drop_table(pg_session)
@@ -366,7 +384,9 @@ class TestPostgresTransactions:
             await pg_session.execute(text("INSERT INTO test_tx (val) VALUES (42)"))
             await pg_session.commit()
 
-            result = await pg_session.execute(text("SELECT val FROM test_tx WHERE val = 42"))
+            result = await pg_session.execute(
+                text("SELECT val FROM test_tx WHERE val = 42")
+            )
             assert result.fetchone() is not None
         finally:
             await pg_session.execute(text("DROP TABLE IF EXISTS test_tx CASCADE"))
@@ -389,7 +409,9 @@ class TestPostgresTransactions:
             await pg_session.execute(text("INSERT INTO test_tx (val) VALUES (99)"))
             await pg_session.rollback()
 
-            result = await pg_session.execute(text("SELECT COUNT(*) FROM test_tx WHERE val = 99"))
+            result = await pg_session.execute(
+                text("SELECT COUNT(*) FROM test_tx WHERE val = 99")
+            )
             assert result.fetchone()[0] == 0
         finally:
             await pg_session.execute(text("DROP TABLE IF EXISTS test_tx CASCADE"))
@@ -420,7 +442,9 @@ class TestPostgresTransactions:
             await pg_session.execute(text("INSERT INTO test_tx (val) VALUES (3)"))
             await pg_session.commit()
 
-            result = await pg_session.execute(text("SELECT val FROM test_tx ORDER BY val"))
+            result = await pg_session.execute(
+                text("SELECT val FROM test_tx ORDER BY val")
+            )
             vals = [row[0] for row in result.fetchall()]
             assert vals == [1, 3], f"Expected [1, 3], got {vals}"
         finally:
@@ -440,7 +464,9 @@ class TestPostgresAlembic:
         alembic_cfg.set_main_option("script_location", "alembic")
         script = ScriptDirectory.from_config(alembic_cfg)
         head = script.get_current_head()
-        assert head is not None, "No Alembic migration head found — repo needs initial migration"
+        assert head is not None, (
+            "No Alembic migration head found — repo needs initial migration"
+        )
         assert len(head) >= 8, f"Head revision '{head}' looks malformed"
 
     async def test_alembic_migration_history(self, pg_session, pg_dsn):
@@ -448,7 +474,9 @@ class TestPostgresAlembic:
         from sqlalchemy import text
 
         try:
-            result = await pg_session.execute(text("SELECT version_num FROM alembic_version"))
+            result = await pg_session.execute(
+                text("SELECT version_num FROM alembic_version")
+            )
             row = result.fetchone()
             # If alembic_version table doesn't exist, that's OK — no migrations run yet
             if row is not None:
@@ -487,7 +515,9 @@ class TestPostgresNPlusOne:
 
             # Single query with IN clause (NOT N+1)
             result = await pg_session.execute(
-                text("SELECT group_id, val FROM test_np1 WHERE group_id = ANY(:ids) ORDER BY group_id, val"),
+                text(
+                    "SELECT group_id, val FROM test_np1 WHERE group_id = ANY(:ids) ORDER BY group_id, val"
+                ),
                 {"ids": [0, 2]},
             )
             rows = result.fetchall()
@@ -520,7 +550,9 @@ class TestPostgresNPlusOne:
 
             # COUNT query is O(1) roundtrip
             result = await pg_session.execute(
-                text("SELECT group_id, COUNT(*) FROM test_np1 GROUP BY group_id ORDER BY group_id")
+                text(
+                    "SELECT group_id, COUNT(*) FROM test_np1 GROUP BY group_id ORDER BY group_id"
+                )
             )
             counts = {row[0]: row[1] for row in result.fetchall()}
             assert counts == {0: 10, 1: 10, 2: 10, 3: 10, 4: 10}
@@ -613,7 +645,9 @@ def ch_native_client(ch_container):
 
     host = ch_container.get_container_host_ip()
     port = ch_container.get_exposed_port(9000)
-    client = clickhouse_driver.Client(host=host, port=int(port), user="test", password="test")
+    client = clickhouse_driver.Client(
+        host=host, port=int(port), user="test", password="test"
+    )
     return client
 
 
@@ -644,7 +678,9 @@ class TestClickHouseTimeSeries:
         result = ch_client.query("SELECT count(*) AS cnt FROM test_events")
         assert result.result_rows[0][0] == 3
 
-        result = ch_client.query("SELECT event_type, count(*) AS cnt FROM test_events GROUP BY event_type ORDER BY cnt")
+        result = ch_client.query(
+            "SELECT event_type, count(*) AS cnt FROM test_events GROUP BY event_type ORDER BY cnt"
+        )
         counts = {row[0]: row[1] for row in result.result_rows}
         assert counts.get("trade") == 2
         assert counts.get("alert") == 1
@@ -663,7 +699,10 @@ class TestClickHouseTimeSeries:
         ch_client.command("TRUNCATE TABLE IF EXISTS test_timefilter")
 
         now = datetime(2026, 7, 15, 0, 0, 0)
-        data = [[now - timedelta(hours=h), f"m{i}", i] for i, h in enumerate(range(0, 48, 2))]
+        data = [
+            [now - timedelta(hours=h), f"m{i}", i]
+            for i, h in enumerate(range(0, 48, 2))
+        ]
         ch_client.insert(
             "test_timefilter",
             data,
@@ -705,7 +744,9 @@ class TestClickHouseTimeSeries:
             GROUP BY category
             ORDER BY category
         """)
-        rows = {r[0]: {"sum": r[1], "avg": r[2], "cnt": r[3]} for r in result.result_rows}
+        rows = {
+            r[0]: {"sum": r[1], "avg": r[2], "cnt": r[3]} for r in result.result_rows
+        }
         assert rows["a"]["sum"] == 70.0
         assert rows["a"]["cnt"] == 3
         assert rows["b"]["sum"] == 80.0
@@ -734,7 +775,10 @@ class TestClickHousePartitionPruning:
         for month in range(6, 9):
             ch_client.insert(
                 "test_partitions",
-                [[datetime(2026, month, d, 0, 0, 0), f"evt_{month}_{d}", d] for d in range(1, 29, 3)],
+                [
+                    [datetime(2026, month, d, 0, 0, 0), f"evt_{month}_{d}", d]
+                    for d in range(1, 29, 3)
+                ],
                 column_names=["ts", "event", "val"],
             )
 
@@ -1286,7 +1330,9 @@ class TestQdrantVectorSearch:
         ]
         _qdrant_upsert_points(qdrant_http_client, name, points)
 
-        results = _qdrant_search_points(qdrant_http_client, name, vector=[0.15, 0.25, 0.35, 0.45], limit=2)
+        results = _qdrant_search_points(
+            qdrant_http_client, name, vector=[0.15, 0.25, 0.35, 0.45], limit=2
+        )
         assert len(results) >= 1
         assert results[0]["score"] > 0.9  # close to point 1
 
@@ -1294,7 +1340,14 @@ class TestQdrantVectorSearch:
         """Batch upsert handles many vectors."""
         name = _random_id("test_coll_batch_")
         _qdrant_create_collection(qdrant_http_client, name, size=8, distance="Cosine")
-        points = [{"id": i, "vector": [float(j) for j in range(i, i + 8)], "payload": {"idx": i}} for i in range(50)]
+        points = [
+            {
+                "id": i,
+                "vector": [float(j) for j in range(i, i + 8)],
+                "payload": {"idx": i},
+            }
+            for i in range(50)
+        ]
         _qdrant_upsert_points(qdrant_http_client, name, points)
 
         info = _qdrant_collection_info(qdrant_http_client, name)
@@ -1343,9 +1396,17 @@ class TestQdrantVectorSearch:
         _qdrant_upsert_points(
             qdrant_http_client,
             name,
-            points=[{"id": 1, "vector": [0.1, 0.2, 0.3, 0.4], "payload": {"name": "test_token"}}],
+            points=[
+                {
+                    "id": 1,
+                    "vector": [0.1, 0.2, 0.3, 0.4],
+                    "payload": {"name": "test_token"},
+                }
+            ],
         )
-        results = _qdrant_search_points(qdrant_http_client, name, vector=[0.1, 0.2, 0.3, 0.4], limit=1)
+        results = _qdrant_search_points(
+            qdrant_http_client, name, vector=[0.1, 0.2, 0.3, 0.4], limit=1
+        )
         assert len(results) == 1
         assert results[0]["payload"].get("name") == "test_token"
 
@@ -1365,9 +1426,14 @@ class TestQdrantVectorSearch:
         _qdrant_delete_points(qdrant_http_client, name, [1])
         # Check count decreased
         info_after = _qdrant_collection_info(qdrant_http_client, name)
-        assert info_after["points_count"] < info_before["points_count"] or info_after["points_count"] >= 0
+        assert (
+            info_after["points_count"] < info_before["points_count"]
+            or info_after["points_count"] >= 0
+        )
         # Point 2 should still exist
-        results = _qdrant_search_points(qdrant_http_client, name, vector=[0.5, 0.6, 0.7, 0.8], limit=1)
+        results = _qdrant_search_points(
+            qdrant_http_client, name, vector=[0.5, 0.6, 0.7, 0.8], limit=1
+        )
         assert len(results) >= 0  # point 2 may still exist
 
 
@@ -1413,7 +1479,9 @@ class TestCrossDbConsistency:
         )
         await pg_session.commit()
         await pg_session.execute(
-            text("INSERT INTO test_xref (token_id, deployer_wallet_id, symbol) VALUES (:tid, :wid, :sym)"),
+            text(
+                "INSERT INTO test_xref (token_id, deployer_wallet_id, symbol) VALUES (:tid, :wid, :sym)"
+            ),
             {"tid": token_id, "wid": wallet_id, "sym": "XREF"},
         )
         await pg_session.commit()
@@ -1428,7 +1496,9 @@ class TestCrossDbConsistency:
 
         # Verify Postgres token references the Neo4j wallet
         result = await pg_session.execute(
-            text("SELECT token_id, deployer_wallet_id FROM test_xref WHERE token_id = :tid"),
+            text(
+                "SELECT token_id, deployer_wallet_id FROM test_xref WHERE token_id = :tid"
+            ),
             {"tid": token_id},
         )
         row = result.fetchone()
@@ -1608,6 +1678,7 @@ class TestHealthCheckReuse:
         redis_mod._redis_client = None
         result = await _check_redis()
         _assert_healthy(result, "Redis health")
+        assert result.get("healthy") is True
 
     async def test_postgres_health_check(self):
         """Project's _check_postgres works against test Postgres."""
@@ -1615,3 +1686,4 @@ class TestHealthCheckReuse:
 
         result = await _check_postgres()
         _assert_healthy(result, "Postgres health")
+        assert result.get("healthy") is True

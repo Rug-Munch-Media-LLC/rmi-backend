@@ -112,6 +112,8 @@ class TestRequestDeduplicator:
 
         d = RequestDeduplicator()
         d.resolve("nonexistent", {"data": "ok"})  # should not raise
+        assert d._in_flight == {}
+        assert d.stats()["dedup_hits"] == 0
 
     @pytest.mark.asyncio
     async def test_fail_nonexistent_key_no_error(self):

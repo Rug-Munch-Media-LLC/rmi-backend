@@ -78,6 +78,8 @@ def _assert_partner_host(venue: dict[str, Any]) -> None:
 
 def test_every_allowlisted_partner_resolves_to_its_own_https_host() -> None:
     for venue in VENUES:
+        url = resolve_partner_url(str(venue["key"]), "rugmunch")
+        assert url.startswith("https://")
         _assert_partner_host(venue)
 
 
