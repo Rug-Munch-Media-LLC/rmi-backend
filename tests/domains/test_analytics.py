@@ -173,7 +173,9 @@ def sample_followers() -> list[dict]:
 class TestViewAnalytics:
     """True view counting — no inflation, real humans."""
 
-    def test_basic_view_counts(self, engine: CreatorAnalyticsEngine, sample_views: list[dict]):
+    def test_basic_view_counts(
+        self, engine: CreatorAnalyticsEngine, sample_views: list[dict]
+    ):
         result = engine.compute_view_analytics(sample_views, period_days=7)
         assert result["total_views"] == 100
         assert result["unique_viewers"] == 20
@@ -187,20 +189,26 @@ class TestViewAnalytics:
         assert result["unique_viewers"] == 0
         assert result["average_view_duration_seconds"] == 0.0
 
-    def test_watch_time_calculation(self, engine: CreatorAnalyticsEngine, sample_views: list[dict]):
+    def test_watch_time_calculation(
+        self, engine: CreatorAnalyticsEngine, sample_views: list[dict]
+    ):
         result = engine.compute_view_analytics(sample_views, period_days=7)
         assert result["total_watch_time_minutes"] > 0
         assert result["average_view_duration_seconds"] > 0
         assert result["median_view_duration_seconds"] > 0
 
-    def test_drop_off_points(self, engine: CreatorAnalyticsEngine, sample_views: list[dict]):
+    def test_drop_off_points(
+        self, engine: CreatorAnalyticsEngine, sample_views: list[dict]
+    ):
         result = engine.compute_view_analytics(sample_views, period_days=7)
         assert len(result["drop_off_points"]) > 0
         for point in result["drop_off_points"]:
             assert "percentage" in point
             assert "viewers_lost" in point
 
-    def test_daily_trend(self, engine: CreatorAnalyticsEngine, sample_views: list[dict]):
+    def test_daily_trend(
+        self, engine: CreatorAnalyticsEngine, sample_views: list[dict]
+    ):
         result = engine.compute_view_analytics(sample_views, period_days=7)
         assert len(result["daily_trend"]) > 0
         assert result["daily_trend"][0]["value"] > 0
@@ -234,7 +242,9 @@ class TestViewAnalytics:
 class TestEngagementAnalytics:
     """Real engagement — deduplicated likes, comments with sentiment, tips."""
 
-    def test_basic_engagement_counts(self, engine: CreatorAnalyticsEngine, sample_engagements: list[dict]):
+    def test_basic_engagement_counts(
+        self, engine: CreatorAnalyticsEngine, sample_engagements: list[dict]
+    ):
         result = engine.compute_engagement_analytics(sample_engagements, period_days=7)
         assert result["total_engagements"] == 50
         assert result["likes"] == 10
@@ -242,14 +252,18 @@ class TestEngagementAnalytics:
         assert result["reposts"] == 10
         assert result["saves"] == 10
 
-    def test_tip_analytics(self, engine: CreatorAnalyticsEngine, sample_engagements: list[dict]):
+    def test_tip_analytics(
+        self, engine: CreatorAnalyticsEngine, sample_engagements: list[dict]
+    ):
         result = engine.compute_engagement_analytics(sample_engagements, period_days=7)
         assert result["tip_count"] == 10
         assert result["total_tips_usd"] == 50.0
         assert result["average_tip_usd"] == 5.0
         assert result["top_tip_token"] == "SOL"
 
-    def test_sentiment_analysis(self, engine: CreatorAnalyticsEngine, sample_engagements: list[dict]):
+    def test_sentiment_analysis(
+        self, engine: CreatorAnalyticsEngine, sample_engagements: list[dict]
+    ):
         result = engine.compute_engagement_analytics(sample_engagements, period_days=7)
         assert result["comment_sentiment_positive"] > 0
         assert result["average_sentiment_score"] > 0
@@ -282,7 +296,10 @@ class TestCrossProtocolAnalytics:
     """Protocol comparison — which gives best reach, engagement, tips."""
 
     def test_protocol_comparison(
-        self, engine: CreatorAnalyticsEngine, sample_views: list[dict], sample_engagements: list[dict]
+        self,
+        engine: CreatorAnalyticsEngine,
+        sample_views: list[dict],
+        sample_engagements: list[dict],
     ):
         views_by_proto = {
             "nostr": [v for v in sample_views if v["protocol"] == "nostr"],
@@ -291,8 +308,16 @@ class TestCrossProtocolAnalytics:
             "mastodon": [],
             "direct": [],
         }
-        eng_by_proto = {"nostr": sample_engagements, "farcaster": [], "bluesky": [], "mastodon": [], "direct": []}
-        result = engine.compute_cross_protocol_analytics(views_by_proto, eng_by_proto, 7)
+        eng_by_proto = {
+            "nostr": sample_engagements,
+            "farcaster": [],
+            "bluesky": [],
+            "mastodon": [],
+            "direct": [],
+        }
+        result = engine.compute_cross_protocol_analytics(
+            views_by_proto, eng_by_proto, 7
+        )
         assert len(result["comparisons"]) >= 2
         assert result["best_protocol_for_reach"]
         assert result["best_protocol_for_engagement"]
@@ -322,14 +347,24 @@ class TestCrossProtocolAnalytics:
             "mastodon": [],
             "direct": [],
         }
-        eng_by_proto = {"nostr": [], "farcaster": [], "bluesky": [], "mastodon": [], "direct": []}
-        result = engine.compute_cross_protocol_analytics(views_by_proto, eng_by_proto, 7)
+        eng_by_proto = {
+            "nostr": [],
+            "farcaster": [],
+            "bluesky": [],
+            "mastodon": [],
+            "direct": [],
+        }
+        result = engine.compute_cross_protocol_analytics(
+            views_by_proto, eng_by_proto, 7
+        )
         assert result["best_protocol_for_reach"] == "nostr"
 
     def test_empty_cross_protocol(self, engine: CreatorAnalyticsEngine):
         views_by_proto = {p: [] for p in SUPPORTED_PROTOCOLS}
         eng_by_proto = {p: [] for p in SUPPORTED_PROTOCOLS}
-        result = engine.compute_cross_protocol_analytics(views_by_proto, eng_by_proto, 7)
+        result = engine.compute_cross_protocol_analytics(
+            views_by_proto, eng_by_proto, 7
+        )
         assert result["comparisons"] == []
 
 
@@ -406,16 +441,38 @@ class TestContentInsights:
 
     def test_insights_need_minimum_data(self, engine: CreatorAnalyticsEngine):
         """Fewer than 3 posts should return a 'publish more' insight."""
-        posts = [{"id": "p1", "has_images": True, "tags": "defi", "published_at": "2026-07-25T14:00:00+00:00"}]
+        posts = [
+            {
+                "id": "p1",
+                "has_images": True,
+                "tags": "defi",
+                "published_at": "2026-07-25T14:00:00+00:00",
+            }
+        ]
         result = engine.compute_content_insights(posts, {}, {})
         assert result["insights"][0]["category"] == "recommendation"
 
     def test_media_type_insight(self, engine: CreatorAnalyticsEngine):
         """Posts with images should show engagement factor."""
         posts = [
-            {"id": "p1", "has_images": True, "tags": "defi", "published_at": "2026-07-25T14:00:00+00:00"},
-            {"id": "p2", "has_images": True, "tags": "nft", "published_at": "2026-07-24T14:00:00+00:00"},
-            {"id": "p3", "has_images": False, "tags": "general", "published_at": "2026-07-23T14:00:00+00:00"},
+            {
+                "id": "p1",
+                "has_images": True,
+                "tags": "defi",
+                "published_at": "2026-07-25T14:00:00+00:00",
+            },
+            {
+                "id": "p2",
+                "has_images": True,
+                "tags": "nft",
+                "published_at": "2026-07-24T14:00:00+00:00",
+            },
+            {
+                "id": "p3",
+                "has_images": False,
+                "tags": "general",
+                "published_at": "2026-07-23T14:00:00+00:00",
+            },
         ]
         views_by_post = {
             "p1": [
@@ -443,9 +500,15 @@ class TestContentInsights:
                 }
             ],
         }
-        eng_by_post = {"p1": [{"engagement_type": "like"}], "p2": [{"engagement_type": "like"}], "p3": []}
+        eng_by_post = {
+            "p1": [{"engagement_type": "like"}],
+            "p2": [{"engagement_type": "like"}],
+            "p3": [],
+        }
         result = engine.compute_content_insights(posts, views_by_post, eng_by_post)
-        media_insights = [i for i in result["insights"] if i["category"] == "media_type"]
+        media_insights = [
+            i for i in result["insights"] if i["category"] == "media_type"
+        ]
         assert len(media_insights) > 0 or len(result["insights"]) > 0
 
 
@@ -455,23 +518,31 @@ class TestContentInsights:
 class TestAudienceAnalytics:
     """Audience growth, churn, demographics, top followers."""
 
-    def test_audience_summary(self, engine: CreatorAnalyticsEngine, sample_followers: list[dict]):
+    def test_audience_summary(
+        self, engine: CreatorAnalyticsEngine, sample_followers: list[dict]
+    ):
         result = engine.compute_audience_summary(sample_followers, {}, {})
         assert result["total_followers"] == 3
         assert result["churn_rate_30d"] > 0
         assert len(result["protocol_breakdown"]) > 0
 
-    def test_protocol_breakdown(self, engine: CreatorAnalyticsEngine, sample_followers: list[dict]):
+    def test_protocol_breakdown(
+        self, engine: CreatorAnalyticsEngine, sample_followers: list[dict]
+    ):
         result = engine.compute_audience_summary(sample_followers, {}, {})
         assert result["protocol_breakdown"].get("nostr") == 2
         assert result["protocol_breakdown"].get("farcaster") == 1
 
-    def test_top_interests(self, engine: CreatorAnalyticsEngine, sample_followers: list[dict]):
+    def test_top_interests(
+        self, engine: CreatorAnalyticsEngine, sample_followers: list[dict]
+    ):
         result = engine.compute_audience_summary(sample_followers, {}, {})
         assert len(result["top_interests"]) > 0
         assert any(i["interest"] == "defi" for i in result["top_interests"])
 
-    def test_growth_analytics(self, engine: CreatorAnalyticsEngine, sample_followers: list[dict]):
+    def test_growth_analytics(
+        self, engine: CreatorAnalyticsEngine, sample_followers: list[dict]
+    ):
         result = engine.compute_growth_analytics(sample_followers, 30)
         assert len(result["daily_growth"]) > 0
         assert "nostr" in result["protocol_growth"]
@@ -567,6 +638,10 @@ async def test_record_engagement_event(engine: CreatorAnalyticsEngine):
         engagement_type="like",
         protocol="nostr",
     )
+    drained = engine._buffer.drain()
+    assert len(drained["engagements"]) == 1
+    assert drained["engagements"][0]["engagement_type"] == "like"
+    assert drained["engagements"][0]["post_id"] == "p1"
 
 
 @pytest.mark.asyncio
@@ -577,6 +652,10 @@ async def test_record_follow_event(engine: CreatorAnalyticsEngine):
         protocol="nostr",
         source_post_id="p1",
     )
+    drained = engine._buffer.drain()
+    assert len(drained["followers"]) == 1
+    assert drained["followers"][0]["follower_fingerprint"] == "fp1"
+    assert drained["followers"][0]["source_post_id"] == "p1"
 
 
 # ── 8. Model Validation Tests ────────────────────────────────────────

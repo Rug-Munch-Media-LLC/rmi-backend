@@ -255,7 +255,9 @@ def test_empty_findings_score() -> None:
 def test_max_score_cap() -> None:
     """Test risk score is capped at 100."""
     findings = [
-        ManipulationFinding(finding_type=t, severity=FindingSeverity.CRITICAL, description=f"test {i}")
+        ManipulationFinding(
+            finding_type=t, severity=FindingSeverity.CRITICAL, description=f"test {i}"
+        )
         for i, t in enumerate([ManipulationType.COORDINATED_PUMP] * 4)
     ]
     score = calculate_risk_score(findings)
@@ -425,9 +427,25 @@ def test_trader_estimate_empty() -> None:
 
 def test_lifecycle_pattern_young_pair() -> None:
     """Test lifecycle pattern detection for young pairs with high volume."""
-    # The lifecycle methods operate on pairs_data dicts, not the actual data source
-    # This tests the pattern matching logic directly
-    # We already check via threshold tests above
+    from app.domains.detectors.pump_dump_detector_package.signals_accum import (
+        check_lifecycle_patterns,
+    )
+
+    pairs_data = {
+        "pairs": [
+            {
+                "pairCreatedAt": 5,
+                "liquidity": {"usd": 20000},
+                "volume": {"h24": 300000},
+                "txns": {"h1": {"buys": 0, "sells": 0}},
+            }
+        ]
+    }
+    findings = check_lifecycle_patterns(pairs_data)
+    assert len(findings) == 1
+    assert findings[0]["finding_type"] == ManipulationType.LIFECYCLE_MATCH
+    assert findings[0]["severity"] == FindingSeverity.HIGH
+    assert findings[0]["evidence"]["volume_vs_liquidity"] == 15.0
 
 
 def test_thresholds_immutable() -> None:

@@ -49,7 +49,12 @@ def _point(news_id: str, source: str, published_at: str, title: str) -> dict:
 
 POINTS = [
     _point("rss:aaa", "CoinTelegraph", "2026-08-31T10:00:00+00:00", "Aggregator story"),
-    _point("tg:bbb", "KOL Trending (@CallAnalyser)", "2026-08-31T08:00:00+00:00", "KOL call"),
+    _point(
+        "tg:bbb",
+        "KOL Trending (@CallAnalyser)",
+        "2026-08-31T08:00:00+00:00",
+        "KOL call",
+    ),
     _point("lookonchain:ccc", "lookonchain", "2026-08-30T12:00:00+00:00", "Whale move"),
 ]
 
@@ -75,7 +80,12 @@ class TestOwnSource:
             {"news_id": "lookonchain:4", "source": "lookonchain"},
         ]
         out = _own_source_first(items)
-        assert [i["news_id"] for i in out] == ["tg:2", "lookonchain:4", "rss:1", "rss:3"]
+        assert [i["news_id"] for i in out] == [
+            "tg:2",
+            "lookonchain:4",
+            "rss:1",
+            "rss:3",
+        ]
 
 
 @pytest.fixture(autouse=True)
@@ -194,7 +204,13 @@ class TestImageBackfill:
         assert items[0]["image_url"] == _BRANDED_PLACEHOLDER_IMAGE
 
     async def test_carried_image_untouched(self):
-        items = [{"id": "a", "url": "https://example.com/a", "image_url": "https://img/x.jpg"}]
+        items = [
+            {
+                "id": "a",
+                "url": "https://example.com/a",
+                "image_url": "https://img/x.jpg",
+            }
+        ]
         await _backfill_images(items)
         assert items[0]["image_url"] == "https://img/x.jpg"
 
@@ -262,7 +278,9 @@ class TestCommentary:
         async def fake_gen(article):
             return f"commentary for {article['news_id']}"
 
-        items = [{"id": f"n{i}", "news_id": f"rss:{i}", "title": f"t{i}"} for i in range(15)]
+        items = [
+            {"id": f"n{i}", "news_id": f"rss:{i}", "title": f"t{i}"} for i in range(15)
+        ]
         with patch("app.routers.news._generate_commentary", new=fake_gen):
             await _attach_commentary(items)
         assert items[0]["commentary"] == "commentary for rss:0"
@@ -280,8 +298,11 @@ class TestCommentary:
 
 
 class TestIngestLatency:
-    def test_no_timestamps_is_silent(self):
+    def test_no_timestamps_is_silent(self, monkeypatch):
+        spy = self._spy_logger(monkeypatch)
         _log_ingest_latency([{"id": "n1"}, {"id": "n2"}])  # must not raise
+        spy.warning.assert_not_called()
+        spy.info.assert_not_called()
 
     @staticmethod
     def _spy_logger(monkeypatch):

@@ -58,7 +58,13 @@ class TestRegistryInitialization:
         assert reg._phishing_domains == set()
         assert reg._sanctioned_wallets == set()
         assert reg._scam_addresses == set()
-        assert reg._stats == {"tokens": 0, "nfts": 0, "phishing": 0, "sanctioned": 0, "scam": 0}
+        assert reg._stats == {
+            "tokens": 0,
+            "nfts": 0,
+            "phishing": 0,
+            "sanctioned": 0,
+            "scam": 0,
+        }
 
     def test_load_is_idempotent(self) -> None:
         """Calling _ensure_loaded multiple times should not re-trigger file loads."""
@@ -73,7 +79,12 @@ class TestQueryMethods:
     """Core query functions against injected data."""
 
     def test_is_spam_token_hit(self, registry: SpamRegistry) -> None:
-        assert registry.is_spam_token("So11111111111111111111111111111111111111111", "solana") is True
+        assert (
+            registry.is_spam_token(
+                "So11111111111111111111111111111111111111111", "solana"
+            )
+            is True
+        )
 
     def test_is_spam_token_nft_hit(self, registry: SpamRegistry) -> None:
         assert registry.is_spam_token("0x" + "b" * 40, "ethereum") is True
@@ -124,7 +135,9 @@ class TestCheckToken:
         assert result["address"] == "0xclean" + "c" * 33
 
     def test_spam_token(self, registry: SpamRegistry) -> None:
-        result = registry.check_token("so11111111111111111111111111111111111111111", "solana")
+        result = registry.check_token(
+            "so11111111111111111111111111111111111111111", "solana"
+        )
         assert result["is_spam"] is True
 
     def test_sanctioned_token(self, registry: SpamRegistry) -> None:
@@ -247,7 +260,10 @@ class TestFileLoaders:
     def test_goldrush_list_format(self) -> None:
         """GoldRush data as a flat list of addresses."""
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "goldrush_spam_ethereum.json"
             with open(cache_file, "w") as f:
                 json.dump(["0xaddr1", "0xaddr2"], f)
@@ -256,7 +272,10 @@ class TestFileLoaders:
 
     def test_scamsniffer_list_format(self) -> None:
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "scamsniffer_blacklist.json"
             with open(cache_file, "w") as f:
                 json.dump(["0xscam1", "0xscam2"], f)
@@ -266,7 +285,10 @@ class TestFileLoaders:
 
     def test_scamsniffer_dict_format(self) -> None:
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "scamsniffer_blacklist.json"
             with open(cache_file, "w") as f:
                 json.dump({"addresses": ["0xscam1"]}, f)
@@ -275,7 +297,10 @@ class TestFileLoaders:
 
     def test_opensanctions_loading(self) -> None:
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "opensanctions_crypto.json"
             with open(cache_file, "w") as f:
                 json.dump(
@@ -293,7 +318,10 @@ class TestFileLoaders:
 
     def test_guardian_dict_format(self) -> None:
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "guardian_phishing.json"
             with open(cache_file, "w") as f:
                 json.dump({"domains": ["evil.com", "phish.net"]}, f)
@@ -303,7 +331,10 @@ class TestFileLoaders:
 
     def test_guardian_list_format(self) -> None:
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "guardian_phishing.json"
             with open(cache_file, "w") as f:
                 json.dump(["scam.org", "fake.io"], f)
@@ -312,7 +343,10 @@ class TestFileLoaders:
 
     def test_cryptoscamdb_dict_format(self) -> None:
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "cryptoscamdb.json"
             with open(cache_file, "w") as f:
                 json.dump({"addresses": ["0xbad1", "0xbad2"]}, f)
@@ -321,7 +355,10 @@ class TestFileLoaders:
 
     def test_cryptoscamdb_list_format(self) -> None:
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "cryptoscamdb.json"
             with open(cache_file, "w") as f:
                 json.dump(["0xbad1", "0xbad2"], f)
@@ -331,7 +368,10 @@ class TestFileLoaders:
     def test_missing_cache_file_does_not_crash(self) -> None:
         """Loading when cache file is absent should gracefully do nothing."""
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             reg._load_goldrush()  # no files exist
             reg._load_scamsniffer()
             reg._load_opensanctions()
@@ -349,11 +389,16 @@ class TestFileLoaders:
     def test_corrupted_json_file(self) -> None:
         """Corrupted JSON should not crash the loader."""
         reg = SpamRegistry()
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             cache_file = Path(tmpdir) / "goldrush_spam_ethereum.json"
             with open(cache_file, "w") as f:
                 f.write("not valid json{{{")
             reg._load_goldrush()  # should not raise
+            assert reg._spam_tokens["ethereum"] == set()
+            assert reg._stats["tokens"] == 0
 
 
 class TestSingleton:
@@ -396,7 +441,10 @@ class TestSeedSpamData:
 
     def test_seed_http_failure_does_not_crash(self) -> None:
         """Simulating HTTP failure should not crash the loaders."""
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             reg = SpamRegistry()
             # No files exist, ensure_loaded should not crash
             stats = reg.stats()
@@ -404,7 +452,10 @@ class TestSeedSpamData:
 
     def test_seed_no_cache_files_graceful(self) -> None:
         """Seed function tolerates missing cache files."""
-        with tempfile.TemporaryDirectory() as tmpdir, patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)):
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("app.spam_registry.SPAM_DATA_DIR", Path(tmpdir)),
+        ):
             reg = SpamRegistry()
             stats = reg.stats()
             assert stats["total"] == 0

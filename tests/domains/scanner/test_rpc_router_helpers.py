@@ -20,7 +20,7 @@ TEST_KEY_NAME = "RPC_ROUTER_TEST_KEY_XYZ"
 
 
 @pytest.fixture
-def test_key_env():
+def key_env():
     """Set a temporary env key for URL resolution (pure os.environ)."""
     os.environ[TEST_KEY_NAME] = "sekret123"
     yield TEST_KEY_NAME
@@ -46,18 +46,24 @@ class TestTierOfTemplate:
         assert HelpersMixin._tier_of_template("https://rpc.example.com") == "free"
 
     def test_keyed_url_is_freemium(self) -> None:
-        assert HelpersMixin._tier_of_template("https://rpc.example.com/${SOME_KEY}") == "freemium"
+        assert (
+            HelpersMixin._tier_of_template("https://rpc.example.com/${SOME_KEY}")
+            == "freemium"
+        )
 
 
 class TestResolveUrl:
-    def test_resolves_env_placeholder(self, test_key_env) -> None:
+    def test_resolves_env_placeholder(self, key_env) -> None:
         h = RouterHarness([])
         resolved = h._resolve_url(f"https://rpc.example.com/${{{TEST_KEY_NAME}}}")
         assert resolved == "https://rpc.example.com/sekret123"
 
     def test_missing_key_returns_none(self) -> None:
         h = RouterHarness([])
-        assert h._resolve_url("https://rpc.example.com/${DEFINITELY_MISSING_KEY_Q}") is None
+        assert (
+            h._resolve_url("https://rpc.example.com/${DEFINITELY_MISSING_KEY_Q}")
+            is None
+        )
 
     def test_plain_url_passthrough(self) -> None:
         h = RouterHarness([])
@@ -65,7 +71,7 @@ class TestResolveUrl:
 
 
 class TestSplitTiers:
-    def test_free_freemium_and_dropped(self, test_key_env) -> None:
+    def test_free_freemium_and_dropped(self, key_env) -> None:
         h = RouterHarness(
             [
                 "https://free.example.com",

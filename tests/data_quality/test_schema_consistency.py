@@ -109,8 +109,7 @@ def test_no_nullable_required_columns(db_session: Session) -> None:
     )
     nullable = [(row[0], row[1]) for row in result]
 
-    if nullable:
-        print(f"  [warn] Nullable columns that should be NOT NULL: {nullable}")
+    assert not nullable, f"Nullable columns that should be NOT NULL: {nullable}"
 
 
 @pytest.mark.data_quality
@@ -133,15 +132,22 @@ def test_migration_history_complete(db_session: Session) -> None:
     if not has_alembic_table:
         pytest.skip("alembic_version table not found — no migrations applied")
 
-    version_count = db_session.execute(sa_text("SELECT count(*) FROM alembic_version")).scalar() or 0
+    version_count = (
+        db_session.execute(sa_text("SELECT count(*) FROM alembic_version")).scalar()
+        or 0
+    )
 
     if version_count == 0:
         print("  [warn] alembic_version table exists but is empty")
     elif version_count > 1:
-        print(f"  [warn] Multiple revisions in alembic_version ({version_count}) - possible branch/resolution issue")
+        print(
+            f"  [warn] Multiple revisions in alembic_version ({version_count}) - possible branch/resolution issue"
+        )
     else:
         # Single version — get it for informational display
-        current = db_session.execute(sa_text("SELECT version_num FROM alembic_version")).scalar()
+        current = db_session.execute(
+            sa_text("SELECT version_num FROM alembic_version")
+        ).scalar()
         print(f"  [ok] Single migration revision: {current}")
 
 

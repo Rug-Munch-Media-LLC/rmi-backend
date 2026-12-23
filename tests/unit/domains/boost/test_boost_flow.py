@@ -16,7 +16,12 @@ from app.domains.boost.entitlement import (
 from app.domains.boost.expiry import expire_due_boosts
 from app.domains.boost.schemas import BoostCreateRequest
 from app.models.boost import BoostEvent, BoostPurchase
-from tests.unit.domains.boost.helpers import EVM_TOKEN, NOW, SOL_TOKEN, RecordingVerifier
+from tests.unit.domains.boost.helpers import (
+    EVM_TOKEN,
+    NOW,
+    SOL_TOKEN,
+    RecordingVerifier,
+)
 
 
 def _request(**overrides):
@@ -41,7 +46,13 @@ async def test_create_activates_24h_window_and_audits(session, verifier) -> None
     assert boost.price_amount == 49
 
     events = (
-        (await session.execute(select(BoostEvent.event).where(BoostEvent.boost_id == boost.id).order_by(BoostEvent.id)))
+        (
+            await session.execute(
+                select(BoostEvent.event)
+                .where(BoostEvent.boost_id == boost.id)
+                .order_by(BoostEvent.id)
+            )
+        )
         .scalars()
         .all()
     )
@@ -88,7 +99,11 @@ async def test_expiry_flips_status_once(session, verifier) -> None:
 
     # Idempotent: a second sweep changes nothing and writes no extra event.
     assert await expire_due_boosts(session, now=later) == 0
-    expired_events = (await session.execute(select(BoostEvent).where(BoostEvent.event == "expired"))).scalars().all()
+    expired_events = (
+        (await session.execute(select(BoostEvent).where(BoostEvent.event == "expired")))
+        .scalars()
+        .all()
+    )
     assert len(expired_events) == 1
 
 
@@ -137,18 +152,36 @@ def _check(**kw) -> EntitlementCheck:
 
 
 async def test_ledger_verifier_accepts_settled_receipt() -> None:
-    receipt = _Receipt(tx_hash="5" * 64, status="settled", chain="solana", amount_paid={"amount": "49.00"})
-    await verify_entitlement(_FakeSession(receipt), _check())
+    receipt = _Receipt(
+        tx_hash="5" * 64,
+        status="settled",
+        chain="solana",
+        amount_paid={"amount": "49.00"},
+    )
+    assert await verify_entitlement(_FakeSession(receipt), _check()) is None
 
 
 @pytest.mark.parametrize(
     ("receipt", "check"),
     [
         (None, _check()),
-        (_Receipt(tx_hash="5" * 64, status="pending", chain="solana", amount_paid={}), _check()),
-        (_Receipt(tx_hash="5" * 64, status="settled", chain="base", amount_paid={}), _check()),
         (
-            _Receipt(tx_hash="5" * 64, status="settled", chain="solana", amount_paid={"amount": "1"}),
+            _Receipt(
+                tx_hash="5" * 64, status="pending", chain="solana", amount_paid={}
+            ),
+            _check(),
+        ),
+        (
+            _Receipt(tx_hash="5" * 64, status="settled", chain="base", amount_paid={}),
+            _check(),
+        ),
+        (
+            _Receipt(
+                tx_hash="5" * 64,
+                status="settled",
+                chain="solana",
+                amount_paid={"amount": "1"},
+            ),
             _check(),
         ),
     ],
@@ -158,7 +191,11 @@ async def test_ledger_verifier_rejects(receipt, check) -> None:
         await verify_entitlement(_FakeSession(receipt), check)
 
 
-async def test_fake_verifier_records_chain(session, verifier: RecordingVerifier) -> None:
-    await create_boost(session, _request(chain="base", token_address=EVM_TOKEN), verifier, now=NOW)
+async def test_fake_verifier_records_chain(
+    session, verifier: RecordingVerifier
+) -> None:
+    await create_boost(
+        session, _request(chain="base", token_address=EVM_TOKEN), verifier, now=NOW
+    )
     assert verifier.calls[0].chain == "base"
     assert verifier.calls[0].provider == "x402"

@@ -42,13 +42,17 @@ def test_valid_citation():
 
 
 def test_invalid_citation():
-    result = validate_section("Risk score 75/100 [99].", ["Only source 1 available"], on_unciteable="strip")
+    result = validate_section(
+        "Risk score 75/100 [99].", ["Only source 1 available"], on_unciteable="strip"
+    )
     assert result["unciteable_count"] == 1
     assert "Data not available" in result["validated_text"]
 
 
 def test_no_citations():
-    result = validate_section("This has no citations.", ["Source text"], on_unciteable="strip")
+    result = validate_section(
+        "This has no citations.", ["Source text"], on_unciteable="strip"
+    )
     assert result["validation_rate"] == 0.0
     assert result["unciteable_count"] == 1
 
@@ -114,7 +118,9 @@ from app.core.health import DomainHealth, register_health_check  # noqa: E402 â€
 
 
 def test_domain_health_creation():
-    health = DomainHealth(name="test", healthy=True, details={"key": "value"}, latency_ms=50)
+    health = DomainHealth(
+        name="test", healthy=True, details={"key": "value"}, latency_ms=50
+    )
     assert health.name == "test"
     assert health.healthy is True
     assert health.details == {"key": "value"}
@@ -144,7 +150,9 @@ def test_domain_health_empty_details():
 
 
 def test_domain_health_large_details():
-    health = DomainHealth(name="test", healthy=True, details={f"k{i}": f"v{i}" for i in range(100)})
+    health = DomainHealth(
+        name="test", healthy=True, details={f"k{i}": f"v{i}" for i in range(100)}
+    )
     assert len(health.details) == 100
 
 
@@ -153,6 +161,9 @@ def test_health_registry():
         return DomainHealth(name="mock", healthy=True)
 
     register_health_check("mock", mock_health)
+    from app.core.health import _health_checks
+
+    assert _health_checks["mock"] is mock_health
 
 
 print("\nRunning health module tests...")
@@ -280,7 +291,12 @@ from app.domains.reports.generator import _template_fallback  # noqa: E402 â€” m
 def test_template_fallback_executive_summary():
     result = _template_fallback(
         "executive_summary",
-        {"subject_id": "eth:0x1", "risk_score": 75, "risk_tier": "HIGH", "risk_factors": "test"},
+        {
+            "subject_id": "eth:0x1",
+            "risk_score": 75,
+            "risk_tier": "HIGH",
+            "risk_factors": "test",
+        },
     )
     assert "Executive Summary" in result
     assert "75" in result
@@ -290,7 +306,12 @@ def test_template_fallback_executive_summary():
 def test_template_fallback_recommendation():
     result = _template_fallback(
         "recommendation",
-        {"subject_id": "eth:0x1", "risk_score": 75, "risk_tier": "HIGH", "risk_factors": "test"},
+        {
+            "subject_id": "eth:0x1",
+            "risk_score": 75,
+            "risk_tier": "HIGH",
+            "risk_factors": "test",
+        },
     )
     assert "AVOID" in result
 
@@ -306,7 +327,9 @@ def test_template_fallback_deployer():
 
 
 def test_template_fallback_news_sentiment():
-    result = _template_fallback("news_sentiment", {"news_count": 5, "avg_sentiment": "0.5"})
+    result = _template_fallback(
+        "news_sentiment", {"news_count": 5, "avg_sentiment": "0.5"}
+    )
     assert "Sentiment" in result
 
 
@@ -321,7 +344,9 @@ def test_template_fallback_social_signals():
 
 
 print("\nRunning template fallback tests...")
-run_test("test_template_fallback_executive_summary", test_template_fallback_executive_summary)
+run_test(
+    "test_template_fallback_executive_summary", test_template_fallback_executive_summary
+)
 run_test("test_template_fallback_recommendation", test_template_fallback_recommendation)
 run_test("test_template_fallback_onchain", test_template_fallback_onchain)
 run_test("test_template_fallback_deployer", test_template_fallback_deployer)

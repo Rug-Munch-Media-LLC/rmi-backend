@@ -42,9 +42,10 @@ def _has(q: str, *needles: str) -> bool:
     return all(n in q for n in needles)
 
 
-def _check(checks: list[tuple[Any, Any]]) -> None:
+def _check(checks: list[tuple[Any, Any]]) -> bool:
     for actual, expected in checks:
         assert actual == expected
+    return True
 
 
 def _rule(needles: tuple[str, ...], rows: list[Any]) -> tuple[Any, list[Any]]:
@@ -98,7 +99,7 @@ def test_pm_insider_beats_whale_and_corroborates_tier() -> None:
     )
     report = promote_whale_labels(ch, apply=False)
     sample = report["samples"][0]
-    _check(
+    assert _check(
         [
             (report["deduped_candidates"], 1),
             (sample["label_type"], "insider_candidate"),
@@ -121,7 +122,7 @@ def test_hl_whale_bets_and_trades_dedupe_by_address() -> None:
     )
     report = promote_whale_labels(ch, apply=False)
     sample = report["samples"][0]
-    _check(
+    assert _check(
         [
             (report["deduped_candidates"], 1),
             (sample["chain_id"], "hyperliquid"),
@@ -164,7 +165,7 @@ def test_watched_entity_and_wallet_entity_sources_promote() -> None:
     )
     report = promote_whale_labels(ch, apply=False)
     by_addr = {s["address"]: s for s in report["samples"]}
-    _check(
+    assert _check(
         [
             (report["deduped_candidates"], 2),
             (by_addr[obs_addr]["label_type"], "prediction_recurring_operator"),
@@ -212,7 +213,7 @@ def test_sanctions_infra_risk_and_existing_are_skipped() -> None:
     )
     report = promote_whale_labels(ch, apply=False)
     skipped = report["skipped"]
-    _check(
+    assert _check(
         [
             (skipped["actor_overlap"], 1),
             (skipped["infra"], 1),
@@ -231,7 +232,7 @@ def test_apply_writes_columns_with_evidence_and_label_class() -> None:
     report = promote_whale_labels(ch, apply=True)
     table, data, columns = ch.inserts[0]
     row = dict(zip(columns, data[0], strict=True))
-    _check(
+    assert _check(
         [
             (report["inserted"], 1),
             (table, "wallet_memory.entity_labels"),

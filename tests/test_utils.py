@@ -250,15 +250,20 @@ class TestRateLimiter:
     @pytest.mark.asyncio
     async def test_token_bucket_refills(self):
         """Token bucket refills over time."""
+        import asyncio
+
         from app.chain_client import TokenBucket
 
         bucket = TokenBucket(rate=100.0, burst=5)
         # Exhaust
         for _ in range(5):
             await bucket.acquire()
-        # After a tiny sleep, some tokens should have refilled
-        await bucket.acquire()
-        # Should not hang (refilled quickly due to high rate)
+        assert bucket.tokens < 1.0
+        # After a tiny sleep, at least one token should have refilled (rate=100/s)
+        await asyncio.sleep(0.02)
+        wait = await bucket.acquire()
+        assert wait == 0.0
+        assert bucket.tokens >= 0.0
 
     @pytest.mark.asyncio
     async def test_token_bucket_concurrent_access(self):
@@ -331,7 +336,9 @@ class TestChainClient:
         client = ChainClient()
         with (
             patch("app.chain_client.HELIUS_KEYS", ["test-key"]),
-            patch("app.chain_client._chain_cb", AsyncCircuitBreaker("test", 100, 60, 1)),
+            patch(
+                "app.chain_client._chain_cb", AsyncCircuitBreaker("test", 100, 60, 1)
+            ),
             patch.object(client, "_rate_limit", AsyncMock()),
             patch.object(client, "_next_key", return_value="test-key"),
             patch("httpx.AsyncClient") as mock_async_client,
@@ -339,7 +346,9 @@ class TestChainClient:
             mock_response = MagicMock()
             mock_response.status_code = 200
             mock_response.json.return_value = {"result": "ok"}
-            mock_async_client.return_value.__aenter__.return_value.post.return_value = mock_response
+            mock_async_client.return_value.__aenter__.return_value.post.return_value = (
+                mock_response
+            )
 
             result = await client.rpc_call("getBalance", ["addr"])
             client._rate_limit.assert_awaited_once()
@@ -383,14 +392,18 @@ class TestDetectChain:
         """_detect_chain_from_address returns multiple possible chains."""
         from app.deployer_history import _detect_chain_from_address
 
-        results = _detect_chain_from_address("0x742d35Cc6634C0532925a3b844Bc454e4438f44e")
+        results = _detect_chain_from_address(
+            "0x742d35Cc6634C0532925a3b844Bc454e4438f44e"
+        )
         assert len(results) >= 1
 
     def test_detect_chain_solana_address(self):
         """_detect_chain_from_address returns solana for sol addresses."""
         from app.deployer_history import _detect_chain_from_address
 
-        results = _detect_chain_from_address("7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLt1q")
+        results = _detect_chain_from_address(
+            "7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLt1q"
+        )
         assert isinstance(results, list)
 
     def test_detect_chain_launch_fairness(self):

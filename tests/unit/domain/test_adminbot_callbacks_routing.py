@@ -496,6 +496,9 @@ async def test_unknown_data_is_silent(admin_mocks) -> None:
 
 
 async def test_query_none_returns_early() -> None:
-    update = _FakeQuery("main")
+    query = _FakeQuery("main")
+    update = _FakeUpdate(query)
     update.callback_query = None  # type: ignore[assignment]
-    await handle_callback(_FakeUpdate(update), _FakeContext())  # type: ignore[arg-type]
+    assert await handle_callback(update, _FakeContext()) is None  # type: ignore[arg-type]
+    assert query.answered is False
+    assert query.edits == []

@@ -43,9 +43,10 @@ class _FakeCH:
         self.inserts.append((table, data, column_names))
 
 
-def _check(checks: list[tuple[Any, Any]]) -> None:
+def _check(checks: list[tuple[Any, Any]]) -> bool:
     for actual, expected in checks:
         assert actual == expected
+    return True
 
 
 def _has(q: str, *needles: str) -> bool:
@@ -97,7 +98,7 @@ def _quality_rules() -> list[tuple[Any, list[Any]]]:
 
 def test_label_quality_metrics_reports_dupes_and_conflicts() -> None:
     report = label_quality_metrics(_FakeCH(_quality_rules()))
-    _check(
+    assert _check(
         [
             (report["raw_rows"], 120),
             (report["final_rows"], 90),
@@ -134,7 +135,7 @@ def _exclusion_rules() -> list[tuple[Any, list[Any]]]:
 
 def test_exclusion_audit_flags_infra_risk_conflicts() -> None:
     report = audit_exclusion_integrity(_FakeCH(_exclusion_rules()))
-    _check(
+    assert _check(
         [
             (report["same_row_infra_risk_conflicts"], 4),
             (report["cross_class_infra_risk_groups"], 9),
@@ -188,7 +189,7 @@ def _dedupe_rules() -> list[tuple[Any, list[Any]]]:
 
 def test_dedupe_audit_reports_alias_and_case_duplicates() -> None:
     report = audit_dedupe(_FakeCH(_dedupe_rules()))
-    _check(
+    assert _check(
         [
             (report["duplicate_groups"], 25),
             (report["duplicate_row_excess"], 40),
@@ -222,7 +223,7 @@ def _actor_rules() -> list[tuple[Any, list[Any]]]:
 
 def test_actor_audit_classifies_programs_and_finds_missing_sanctions() -> None:
     report = audit_actor_classes(_FakeCH(_actor_rules()))
-    _check(
+    assert _check(
         [
             (report["sanctions_crypto_rows"], 3),
             (report["classified_actor_counts"]["dprk_state_actor"], 1),
@@ -286,7 +287,7 @@ def test_feedback_promotion_dedupes_aliases_and_skips_infra() -> None:
     rag_addr = "0x" + "c" * 40
     ch = _FakeCH(_feedback_rules(obs_addr, infra_addr, rag_addr))
     preview = promote_scan_feedback(ch, apply=False)
-    _check(
+    assert _check(
         [
             (preview["deduped_candidates"], 3),
             (preview["skipped_existing_risk"], 1),
@@ -299,7 +300,7 @@ def test_feedback_promotion_dedupes_aliases_and_skips_infra() -> None:
     )
     applied = promote_scan_feedback(ch, apply=True)
     table, data, columns = ch.inserts[0]
-    _check(
+    assert _check(
         [
             (applied["inserted"], 1),
             (table, "wallet_memory.entity_labels"),
@@ -326,7 +327,7 @@ def _source_rules() -> list[tuple[Any, list[Any]]]:
 
 def test_source_coverage_counts_expanded_sources() -> None:
     report = audit_source_coverage(_FakeCH(_source_rules()))
-    _check(
+    assert _check(
         [
             (report["ofac_sdn_entity_labels"], 613),
             (report["actor_class_entity_labels"], 208),
