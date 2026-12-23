@@ -5,9 +5,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    # k6 smoke tests run against live deployment every 6 hours
-  - cron: '0 */6 * * *'
+  # NO `schedule:` here. A `0 */6 * * *` cron used to sit here with the comment
+  # "k6 smoke tests run against live deployment every 6 hours" — but this file
+  # has NO k6 job (k6 lives in nightly-perf.yml and nightly.yml, both 03:00),
+  # and none of the five jobs below was gated off a schedule event, so every
+  # six hours the cron re-ran the whole PR gate (build-and-test, semgrep,
+  # structure-gate, secret-scan) for nothing. MEASURED 2026-12-23 on the
+  # 2-slot runner pool: this repo was 13 of 62 task starts in 45 min.
 
 # PR gate. Five jobs — the pull_request cap is <=6 (2a1e319926 "ci: cap
 # pull_request gate at <=6 jobs").
